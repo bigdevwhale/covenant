@@ -278,6 +278,11 @@ func go():
 		if phase=="sealed": s.faith=3
 		if phase=="awake": s.faith=8
 		await capture(phase)
+	s.cleared = true
+	s.profile.elites = maxi(3,s.profile.elites)
+	s.known_legacy = []
+	await capture("unlocked")
+	s.known_legacy = r.unlocked_legacy()
 	s.history = [0,8,3,5,s.boss]
 	await capture("beyond","beyond")
 	s.unlocked = range(6)

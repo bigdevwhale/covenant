@@ -1778,9 +1778,10 @@ func ending():
 		"sealed":L.FINALES[1],
 		"lost":"Последняя свеча погасла. Привратник прячет её в нишу с надписью «%s». Кто-то должен начать сначала."%L.FOES[s.foe][0]
 	}[s.phase]
-	if s.phase=="lost" and s.depth>0:
+	var waves = s.phase=="lost" and s.depth>0
+	if waves:
 		title = "Бездна · волна %d"%s.depth
-		body = "Пройдено волн · %d. Ваш рекорд · %d. Финал остался в летописи."%[s.depth-1,s.record]
+		body = "Бездна сомкнулась над последней свечой. Финал остался в летописи."
 	elif s.phase=="lost" and s.stage==6:
 		body = "Последнее небо померкло. Шесть испытаний пройдены навсегда. После следующего финала можно снова бросить вызов богу."
 	elif s.phase=="lost" and s.stage==5:
@@ -1791,14 +1792,20 @@ func ending():
 	elif s.phase in Run.ENDINGS and Run.NAME_EATER in s.history:
 		title = "Имя возвращено"
 		body = "Сестра вслух произносит ваше имя. Из-под чёрного воска взлетает стая белых птиц. У входа в Бездну вас ждёт легендарное существо."
+	var gained = []
 	if not choice:
-		var gained = game.unlocked_legacy().filter(func(item): return item not in s.known_legacy)
-		if gained: body += "\nОткрыто для новых путей · "+", ".join(gained)+". Выберите у ворот в «Наследии»."
+		for row in 3:
+			for id in [1,2]:
+				var item = L.LEGACY[row][id][0]
+				if game.legacy_open(row,id) and item not in s.known_legacy: gained.append(["Герой","Колода","Режим"][row]+" «"+item+"»")
 	var side = W>1000
 	var w = W*0.49 if side else W
 	var fs = 32 if phone else (24 if side else 21)
 	var x = W-w/2
-	var top_y = H*0.248 if side else H-fs*14.3
+	var sh = fs*2.6 if waves else 0.0
+	var ph = fs*(2.75+1.22*gained.size()) if gained else 0.0
+	var extra = (sh+fs*0.4 if waves else 0.0)+(ph+fs*0.45 if gained else 0.0)
+	var top_y = H*0.248-extra*0.5 if side else H-fs*14.3-extra
 	var art = Rect2(-origin.x,-origin.y,W-w*0.84+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,top_y+origin.y+fs*2)
 	if s.phase in Run.ENDINGS and Run.LAST_GOD in s.history: full_print(OMENS,5,3,art,side)
 	elif s.phase=="awake": full_print(OMENS,chosen,3,art,side)
@@ -1808,6 +1815,25 @@ func ending():
 	var by = H-fs*2.35
 	var story_start = top_y+fs*2.15
 	var story_end = by-fs*(2.15 if choice and s.faith==8 else 3.78)
+	if waves:
+		# Abyss result: two large figures instead of numbers inside a sentence.
+		story_end -= sh+fs*0.4
+		for i in 2:
+			var cx = x+(i-0.5)*minf(w*0.42,300)
+			label(str([s.depth-1,s.record][i]),cx,story_end+fs*0.4+sh*0.36,fs*1.7,GOLD,w*0.4)
+			label(["волн пройдено","ваш рекорд"][i],cx,story_end+fs*0.4+sh*0.84,fs-4,MUTED,w*0.4)
+		gem(x,story_end+fs*0.4+sh*0.5,fs*0.16)
+	if gained:
+		# New Legacy options get their own gold plaque under the story.
+		var lines = gained.size()
+		var pw = minf(w-56,620)
+		var plaque = Rect2(x-pw/2,story_end-ph,pw,ph)
+		story_end = plaque.position.y-fs*0.45
+		box(plaque,Color("1a0f08e8"),Color(GOLD,0.85),2)
+		label("Открыто в «Наследии»",x,plaque.position.y+fs*0.72,fs-3,GOLD,pw-30)
+		for i in lines:
+			label(gained[i],x,plaque.position.y+fs*(1.82+1.22*i),fs+1,GREEN,pw-30)
+		label("Выберите у ворот перед новым путём",x,plaque.end.y-fs*0.72,fs-6,MUTED,pw-30)
 	ink_lines(body,x,(story_start+story_end)/2,w-80,story_end-story_start,fs,TEXT)
 	if choice:
 		if s.faith<8:

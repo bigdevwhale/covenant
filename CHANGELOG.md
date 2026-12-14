@@ -1,5 +1,21 @@
 # Changelog
 
+<!--
+Telegram: end each version's section with a hidden block for the StillCraft chat. Start it with a
+line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is fixed), no markdown,
+then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
+-->
+
+## [0.24.1] - 2026-12-14
+
+- The end of a run tells its story first. Whatever just opened in Legacy (a hero, a deck or a mode) now sits on its own gold plate under the story, one per line, instead of trailing at the end of the paragraph.
+- When the Abyss ends a run, the waves you got through and your record are shown as two large figures.
+
+<!-- tg
+«Завет» 0.24.1: если после забега в «Наследии» открылся новый герой, колода или режим, это теперь видно сразу. Под текстом финала появляется отдельная табличка.
+Когда забег заканчивается в Бездне, внизу крупно написано, сколько волн вы прошли и какой у вас рекорд.
+-->
+
 ## [0.24.0] - 2026-12-14
 
 First public release. The game is in Russian.
