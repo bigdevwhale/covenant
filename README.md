@@ -7,7 +7,7 @@
 
 ### A dark card roguelike in a book of dead gods: five fights to the heart of the eclipse
 
-[Download APK](https://github.com/bigdevwhale/covenant/releases/latest/download/Covenant.apk) · [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
+[Website](https://bigdevwhale.github.io/stillcraft/apps/covenant/) · [Download APK](https://github.com/bigdevwhale/covenant/releases/latest/download/Covenant.apk) · [Русский](README.ru.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -31,7 +31,7 @@ The game is in Russian. No ads, no purchases, no internet.
 - **Sacrifice and awakening.** Give up a creature for mana and damage, and light a rune. Eight runes wake the god, and both sides grow stronger on the way.
 - **Six cults.** Necromancer, Demonologist, Druid, Puppeteer, Plague Doctor and Fallen Angel, each with six creatures, two spells, a secret spell and a gift of its own.
 - **The road.** Three forks with elite foes, a spellcaster's shop and workshop, encounters with a price, 30 relics in 15 pairs, gifts and two forms of evolution for your cards.
-- **After the end.** Nine endings, a secret sixth fight, the endless Abyss with its own rules and bosses, and the God of Six Seals once every cult's trial is done.
+- **After the end.** Eight endings, a secret sixth fight, the endless Abyss with its own rules and bosses, and the God of Six Seals once every cult's trial is done.
 - **Numbers:** 26 foes, 36 cult creatures and 3 legends, 12 spells, 8 achievements and a chronicle of everything you have found.
 - **Portrait and landscape.**
 
