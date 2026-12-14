@@ -1,0 +1,9 @@
+# ImageGen
+
+## halls0.png
+
+A single landscape 3:2 game background atlas in a precise 2 by 2 grid. Four equal full bleed rectangular scenes with no gaps, borders, panels, text, characters or UI. Each is a dark medieval fantasy card battle arena in dramatic gothic ink linocut style with fine engraved texture on black. Same composition all four: camera near ground facing central vanishing point; beautiful dramatic architecture on far left and right edges, restrained illumination of back wall top center, lower 55% mostly empty near-black stone floor with only faint engraved tile lines and reflections. Readable simple bold shapes, deep blacks. Top left, top right, bottom left, bottom right in order: 1 snowbound monastery gate with lanterns; 2 black gothic belfry with enormous hanging bells and crows; 3 rocky prison dungeon with chains and ember pits; 4 frozen ruined garden with icy blue thorn trees and snow.
+
+## halls1.png
+
+A single landscape 3:2 game background atlas in a precise 2 by 2 grid. Four equal full bleed rectangular scenes with no gaps, borders, panels, text, characters or UI. Each is a dark medieval fantasy card battle arena in dramatic gothic ink linocut style with fine engraved texture on black. Same composition all four: camera near ground facing central vanishing point; beautiful dramatic architecture on far left and right edges, restrained illumination of back wall top center, lower 55% mostly empty near-black stone floor with only faint engraved tile lines and reflections. Readable simple bold shapes, deep blacks. Top left, top right, bottom left, bottom right in order: 1 golden sun temple with rays falling through ornate gilded windows; 2 ancient royal tomb with colossal stone seated kings; 3 violet candlelit hospice chapel with stained glass; 4 dead mountain beneath solar eclipse with glowing vermilion corona.

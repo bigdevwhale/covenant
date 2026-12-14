@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+<radialGradient id="sky">
+<stop offset=".34" stop-color="#fff5a8"/>
+<stop offset=".46" stop-color="#e77723"/>
+<stop offset=".68" stop-color="#721d18"/>
+<stop offset="1" stop-color="#120e18"/>
+</radialGradient>
+<linearGradient id="gold" x2="0.3" y2="1">
+<stop stop-color="#fff7bc"/><stop offset="1" stop-color="#c88135"/>
+</linearGradient>
+<path id="ray" d="M244 135L256 40L268 135Z" fill="url(#gold)"/>
+<g id="quarter"><use href="#ray"/><use href="#ray" transform="rotate(22.5 256 256)"/><use href="#ray" transform="rotate(45 256 256)"/><use href="#ray" transform="rotate(67.5 256 256)"/></g>
+</defs>
+<path d="M0 0H512V512H0Z" fill="url(#sky)"/>
+<g fill="none" stroke="#f4ba60" stroke-width="4">
+<circle cx="256" cy="256" r="177"/><circle cx="256" cy="256" r="148"/>
+</g>
+<use href="#quarter"/><use href="#quarter" transform="rotate(90 256 256)"/><use href="#quarter" transform="rotate(180 256 256)"/><use href="#quarter" transform="rotate(270 256 256)"/>
+<circle cx="256" cy="256" r="118" fill="#100c13" stroke="#fff5bf" stroke-width="11"/>
+<path fill="url(#gold)" d="M256 166L274 236L321 256L274 276L256 346L238 276L191 256L238 236Z"/>
+</svg>

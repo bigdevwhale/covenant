@@ -1,0 +1,23 @@
+config_version=5
+[application]
+config/name="Covenant"
+config/icon="res://art/icon.svg"
+config/name_localized={"ru":"Завет"}
+run/main_scene="res://main.tscn"
+config/quit_on_go_back=false
+config/features=PackedStringArray("4.5", "GL Compatibility")
+[display]
+window/size/viewport_width=720
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=800
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=6
+[debug]
+gdscript/warnings/inference_on_variant=0
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.03,0.03,0.04,1)

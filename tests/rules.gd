@@ -1,0 +1,126 @@
+extends SceneTree
+
+const Run = preload("res://run.gd")
+const TEST_SAVE = "user://test_roundtrip.bin"
+
+func setup(hero):
+	var r = Run.new()
+	r.start(hero)
+	r.fight(0)
+	r.s.hits = [4,0,0]
+	r.s.hand = [0,1,3]
+	return r
+
+func _initialize():
+	var r = setup(0)
+	r.summon(0,0)
+	r.summon(1,0)
+	assert(r.s.mana==2 and r.s.hand[1]==1)
+	r.strike()
+	assert(r.s.field[0].hp==1 and r.s.hp==24 and r.s.raised)
+	r.s.hits = [5,4,0]
+	r.strike()
+	assert(not r.s.field[0] and r.s.hp==20)
+	r = setup(1)
+	r.summon(0,0)
+	r.summon(1,1)
+	r.offer(0)
+	r.offer(1)
+	assert(r.s.field[1].atk==6 and r.s.mana==2 and r.s.enemy==15 and r.s.faith==1)
+	r.save_run(TEST_SAVE)
+	var other = Run.new()
+	assert(other.restore(TEST_SAVE))
+	assert(other.s==r.s)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
+	r = setup(2)
+	r.s.hand[1] = 2
+	r.summon(1,0)
+	r.strike()
+	assert(r.s.field[0].hp==6 and r.s.field[0].atk==2)
+	r = setup(3)
+	r.summon(0,0)
+	r.summon(1,1)
+	assert(r.damage()==7 and r.s.enemy==18)
+	r = setup(4)
+	r.summon(0,0)
+	r.strike()
+	assert(r.s.enemy==18 and r.s.poison==3)
+	r = setup(5)
+	r.summon(1,0)
+	r.strike()
+	assert(r.s.enemy==16 and r.s.field[0].hp==2 and r.s.field[0].atk==5)
+	r.boost(0)
+	r.boost(0)
+	assert(r.s.field[0].atk==7 and r.s.mana==2)
+	for f in [0,3,8]:
+		r = setup(2)
+		r.awaken(f)
+		r.s.foe = 7
+		r.s.enemy = 1
+		r.summon(0,1)
+		r.strike()
+		assert(r.s.phase=="choice")
+		r.ending(true)
+		if f!=8:
+			assert(r.s.phase=="choice")
+			r.ending(false)
+		assert(r.s.phase=={0:"free",3:"sealed",8:"awake"}[f])
+	r = setup(2)
+	r.s.hp = 1
+	r.strike()
+	assert(r.s.phase=="lost")
+	for hero in 6:
+		r = setup(hero)
+		var original = r.s.duplicate(true)
+		r.summon(0,0)
+		r.undo()
+		assert(r.s==original and r.previous.is_empty())
+		r.summon(0,0)
+		r.awaken(3)
+		var before = r.s.duplicate(true)
+		r.boost(0)
+		r.undo()
+		assert(r.s==before)
+		r.offer(0)
+		assert(r.s.hp==(23 if hero==1 else 22))
+		r.undo()
+		assert(r.s==before)
+		var after = r.forecast()
+		assert(r.s==before)
+		r.strike()
+		assert(after==r.s.field and r.previous.is_empty())
+	r = setup(0)
+	r.s.enemy = 1
+	r.summon(0,0)
+	r.strike()
+	r.reward(-1)
+	assert(r.s.phase=="reward")
+	r.reward(r.s.options[0])
+	assert(r.s.has("event"))
+	r.s.event = [0,3,1]
+	r.save_run(TEST_SAVE)
+	assert(other.restore(TEST_SAVE) and other.s==r.s)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
+	r.fight(2)
+	assert(r.s.phase=="road")
+	r.encounter(true)
+	assert(r.pack().count(0)==2 and r.pack().count(3)==2)
+	# Keep the executioner's hit visible for the reaction check below.
+	r.take_relic(r.s.draft[1] if r.s.draft[0]==Run.Relic.VEIL else r.s.draft[0])
+	r.fight(2)
+	assert(r.s.mana==4 and not r.s.has("blessing"))
+	r.s.hand[0] = 0
+	r.summon(0,0)
+	r.awaken(4)
+	r.s.hp = 2
+	r.offer(0)
+	assert(r.s.field[0] and not r.s.ritual)
+	r.s.hp = 4
+	var strongest = r.s.hits.max()
+	r.offer(0)
+	assert(r.s.hits.max()==strongest+2)
+	r.undo()
+	assert(r.s.hits.max()==strongest and r.s.hp==4)
+	print("PASS: undo, forecast, encounters, sacrifice cost and enemy reaction")
+	print("PASS: class rules, saving, defeat and endings")
+	quit()
