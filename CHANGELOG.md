@@ -13,6 +13,12 @@ then close it like any HTML comment. The release notes carry it, and the chat bo
 - **Card animations.** Follow cards as you draw, play and discard them. A card held for the next turn returns alongside the new hand.
 - **Cut-paper artwork.** New illustrations for the cults, guardians, cards and locations, a wolf icon and separate opening screens for portrait and landscape.
 
+<!-- tg
+«Завет» 0.25.0: у каждого из шести богов появилась своя сила. Зажгите восемь рун, и её можно применить раз за бой, заранее посмотрев, что она сделает.
+Обучение стало подробнее, а карты теперь плавно летят в руку, на стол и в сброс.
+Новые иллюстрации в технике вырезанной бумаги: культы, стражи, карты, места и заставка.
+-->
+
 ## [0.24.1] - 2026-12-14
 
 - The end of a run tells its story first. Whatever just opened in Legacy (a hero, a deck or a mode) now sits on its own gold plate under the story, one per line, instead of trailing at the end of the paragraph.
