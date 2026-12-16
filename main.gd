@@ -5,10 +5,8 @@ const Run = preload("res://run.gd")
 const FONT = preload("res://art/Kurale-Regular.ttf")
 const PRINTS = preload("res://art/prologue.png")
 const ARENA = preload("res://art/arena.png")
-const HERO = preload("res://art/cults.png")
-const ART = [preload("res://art/night.png"), preload("res://art/noon.png")]
 const RITUAL = "Раз за ход отдайте союзника за 1@Мана и 2@Урон врагу. Обряд зажигает 1@Руна. От 3@Руна вы платите 2@Жизнь за ещё 1@Мана и 3@Урон."
-const AWAKENING = "Глаз вверху показывает, как просыпается бог. Жертва зажигает 1@Руна. Руны сохраняются между боями. Коснитесь глаза на поле, чтобы узнать, что меняется на 3, 4 и 8 рунах."
+const AWAKENING = "На 8 рунах нажмите на глаз и примените дар бога бесплатно один раз за бой. Руны останутся с вами. После пятой победы можно пробудить бога и увидеть финал культа. Без рун есть свой финал."
 const TAGS = [
 	["Гибель","Призыв","Союзники","Павшие","Павшие","Жизнь","Павшие","Союзники"],
 	["Жертва","Жертва","Лечение","Жертвы","Урон","Жертва","Урон","Лечение"],
@@ -131,6 +129,7 @@ func _ready():
 
 func _process(delta):
 	clock += delta
+	card_motion.advance(clock)
 	if overlay in ["gift","book_gift"]:
 		if pinned_tip=="" and hovered_tip=="": gift_time += delta
 	else: gift_time = 0.0
@@ -200,6 +199,8 @@ func _input(e):
 			return
 		if e.pressed:
 			cancel_gesture()
+			if not menu and overlay=="" and s.phase=="battle":
+				if card_motion.skip_deal(pos,hand_rects,clock): return
 			if begin_special(pos): return
 			if not press_icon(pos): click(pos)
 		elif gesture_kind!="": end_special(pos)
@@ -244,6 +245,20 @@ func close_panel():
 		_: overlay = ""
 
 func activate(action, arg=0):
+	if action=="invoke" and (menu or overlay!="awakening" or preview_runes!=8): return
+	if not menu and s.phase=="battle" and s.faith==8 and action in ["cast","lane","strike","boost","offer","hold"]:
+		notice_until = 0
+	var teaching_goal = false
+	if not menu and s.phase=="battle" and last_lesson() and action in ["lane","card","cast","hold","undo","boost","offer","strike"]:
+		lesson_note = ""
+	if not menu and s.phase=="battle" and overlay=="" and second_lesson():
+		if action=="lesson_next":
+			lesson_note = ""
+			lesson_since = clock
+			queue_redraw()
+			return
+		if not lesson_allows(action,arg): return
+		teaching_goal = action in ["lane","cast"] and not lesson_ready()
 	if action=="tip":
 		pinned_tip = "" if pinned_tip==arg else arg
 		hover = Vector2(-1,-1)
@@ -261,9 +276,27 @@ func activate(action, arg=0):
 		pause_page = ""
 	match action:
 		"awakening":
-			preview_runes = 1 if menu or s.faith<3 else (3 if s.faith==3 else (4 if s.faith<8 else 8))
+			preview_runes = 1
+			if not menu:
+				for level in RUNE_EFFECTS:
+					if level<=s.faith: preview_runes = level
 			overlay = "awakening"
 		"preview": preview_runes = arg
+		"invoke":
+			god_effect = game.invoke_god()
+			if god_effect.is_empty(): return
+			dealt = god_effect.damage
+			overlay = ""
+			pick = -1
+			focus = -1
+			tone = 3
+			ritual("invoke",-1)
+			if s.phase!="battle":
+				attack_from = [false,true,false]
+				finish_time = 0.69
+			else:
+				notice = s.message
+				notice_until = clock+3.8
 		"practice":
 			saved_game = game
 			practice = true
@@ -288,7 +321,10 @@ func activate(action, arg=0):
 			overlay = "book"
 			detail = arg
 		"undo":
+			notice_until = 0
+			var old_hand = s.hand.duplicate()
 			game.undo()
+			card_motion.undo(old_hand,s.hand,clock,lanes)
 			focus = -1
 			pick = -1
 		"battle_effects":
@@ -398,20 +434,13 @@ func activate(action, arg=0):
 			page = arg
 		"skip":
 			s.guide = false
-			s.message = "Выберите карту, затем свободное место."
+			s.erase("mentor")
+			lesson_note = ""
+			notice_until = 0
 		"learn":
 			s.guide = true
 			game.fight(0)
 			tone = 1
-		"understood":
-			s.guide = false
-			s.message = "Каждый ход у вас новая рука и 3 маны."
-			if s.hand.any(Run.is_spell):
-				notice = "Нажмите на фиолетовую карту. Заклинание не занимает место."
-				notice_until = clock+6
-			else:
-				notice = "Закладка на карте откладывает её до следующего хода."
-				notice_until = clock+6
 		"hero": chosen = arg
 		"new":
 			if resume: overlay = "replace"
@@ -458,6 +487,7 @@ func activate(action, arg=0):
 		"cast":
 			var enemy_hp = s.enemy
 			if not game.cast(arg): return
+			card_motion.play(arg,clock,-1,s.hand[arg]!=null)
 			dealt = enemy_hp-s.enemy
 			pick = -1
 			focus = -1
@@ -467,10 +497,13 @@ func activate(action, arg=0):
 				attack_from = [false,true,false]
 				finish_time = 0.69
 		"card":
+			card_motion.arrivals.erase(arg)
 			pick = arg if pick!=arg else -1
 			focus = -1
 		"hold":
 			game.hold_card(arg)
+			mark_slot = arg
+			mark_time = clock
 			tone = 1
 		"lane":
 			if pick>=0 and Run.is_spell(s.hand[pick]): return
@@ -481,6 +514,7 @@ func activate(action, arg=0):
 				var before = s.enemy
 				game.summon(pick,arg)
 				if s.field[arg]:
+					card_motion.play(pick,clock,arg)
 					ritual("summon",arg)
 					if Run.legendary(s.field[arg].id):
 						legend_flash = s.field[arg].id-Run.LEGEND
@@ -495,12 +529,21 @@ func activate(action, arg=0):
 				pick = -1
 				tone = 1
 			else:
-				notice = "Сначала выберите карту в руке."
-				notice_until = clock+1.6
-		"offer": ritual("offer",focus); game.offer(focus); focus = -1; tone = 2; flash = 0.3; overlay = ""
+				battle_notice("Сначала выберите карту в руке.",1.6)
+		"offer":
+			if focus<0 or not s.field[focus]: return
+			var previous_faith = s.faith
+			offered_id = s.field[focus].id
+			ritual("offer",focus)
+			game.offer(focus)
+			if previous_faith<8 and s.faith==8 and s.phase=="battle":
+				battle_notice("Открыт дар «%s». Коснитесь глаза вверху."%L.GOD_POWERS[s.hero][0],5.0)
+			focus = -1
+			tone = 2
+			flash = 0.3
+			overlay = ""
 		"boost": ritual("boost",focus); game.boost(focus); focus = -1; tone = 3
 		"strike":
-			if s.get("guide",false): preview_runes = 1
 			pick = -1
 			focus = -1
 			impact = []
@@ -515,8 +558,16 @@ func activate(action, arg=0):
 			dealt = game.damage()
 			suffered = game.exposed_damage()
 			impact_time = 0.95
+			var keep = s.hold if game.can_hold(s.get("hold",-1)) else -1
+			var enemy_before = s.enemy
 			game.strike()
 			if s.phase!="battle": finish_time = 0.69
+			else:
+				start_deal(keep)
+				if second_lesson():
+					lesson_note = "Урон врагу — %d. Ты цел. Карты и мана обновились."%[enemy_before-s.enemy]
+					lesson_since = clock
+					for f in card_motion.arrivals.values(): f.start += 0.36
 			if sound_on:
 				effects.stream = preload("res://art/clash.wav")
 				effects.pitch_scale = 1.0
@@ -537,14 +588,27 @@ func activate(action, arg=0):
 			else: game.reward(arg,branch)
 			if s.phase=="reward": return
 			blessing_id = arg
+			blessing_source = reward_positions.get(arg,Vector2(W/2,H/2))
 			blessing_time = 0.85
 			destination = 0
 			treasure = -2
 			tone = 3
 		"end": game.ending(arg==1); tone = 3
+	if teaching_goal and s.phase=="battle" and lesson_ready():
+		lesson_note = CULT_LESSON[s.hero]
+	if not menu and s.phase=="reward" and action in ["strike","cast","lane","offer","continue","invoke"]:
+		reward_at = clock+finish_time-0.18
+	if not menu and s.phase=="battle" and action in ["fight","learn","continue"]:
+		clear_card_motion()
+		lesson_note = ""
+		if action!="fight": notice_until = 0
+		lesson_since = clock
+		start_deal()
+	elif menu or s.phase!="battle":
+		clear_card_motion()
 	if not menu and not practice:
 		resume = s.phase in ["battle","road","reward","choice"] or s.phase in Run.ENDINGS
-		if action in ["craft","divine","inherit","tide","attune","challenge","endless","curse","cast","exchange","way","cycle","trial","swap","reset_pack","relic","undo","start","fight","lane","offer","boost","strike","reward","evolve","secret","end","learn","skip","understood"]:
+		if action in ["craft","divine","hold","inherit","tide","attune","challenge","endless","curse","cast","exchange","way","cycle","trial","swap","reset_pack","relic","undo","start","fight","lane","offer","boost","strike","reward","evolve","secret","end","learn","skip","invoke"]:
 			game.save_run(save_path)
 	if menu or s.phase!="battle":
 		focus = -1
@@ -565,7 +629,8 @@ func label(t,x,y,fs=22,c=TEXT,limit=2000):
 	while fs>10 and FONT.get_string_size(str(t),HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>limit-1:
 		fs -= 1
 	var pos = Vector2(round(x-limit/2),round(y+(FONT.get_ascent(fs)-FONT.get_descent(fs))*0.5))
-	draw_string(FONT,pos+Vector2(1,2),str(t),HORIZONTAL_ALIGNMENT_CENTER,limit,fs,Color("000000cf"))
+	if c!=NIGHT:
+		draw_string(FONT,pos+Vector2(1,2),str(t),HORIZONTAL_ALIGNMENT_CENTER,limit,fs,Color("000000cf"))
 	draw_string(FONT,pos,str(t),HORIZONTAL_ALIGNMENT_CENTER,limit,fs,c)
 
 func para(t,x,y,w,fs=21,c=TEXT):
@@ -594,7 +659,7 @@ func hit(r, action, arg=0):
 
 const TROPHIES = [14,15,2,2,3,5,6,8]
 const TREASURE = ["", "Первому призванному за бой +1@Сила", "Вам +7@Лечение", "Всем новым существам +1@Жизнь", "+2@Руна к пробуждению", "+1@Мана в начале каждого боя", "Полностью восстановить @Жизнь", ""]
-const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":14,"start":14,"continue":0,"help":0,"menu":0,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"understood":14,"inspect":3,"pause":14}
+const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":14,"start":14,"continue":0,"help":0,"menu":0,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"inspect":3,"pause":14}
 
 func caption(icon,t,x,y,fs,col,width):
 	if "@" in t:
@@ -644,7 +709,7 @@ func hint_bubble():
 	var arrow = Vector2(target.get_center().x,edge)
 	var color = Color(L.CULTS[chosen][2])
 	tip_rect = Rect2(x-w/2,y-h/2,w,h)
-	box(tip_rect,Color("120d0b"),color,2)
+	box(tip_rect,NIGHT,color,2)
 	draw_colored_polygon(PackedVector2Array([arrow+Vector2(-10,0),arrow+Vector2(10,0),arrow+Vector2(0,-11 if below else 11)]),color)
 	para(msg,x,y-1,w-24,fs,TEXT)
 
@@ -667,17 +732,17 @@ func chronicle(t,x,y,width,height,fs):
 		for i in 61:
 			var u = (i if k==1 else 60-i)/60.0
 			path.append(Vector2(r.position.x+width*u,y-k*(height/2-3+sin(i*7.83*k)*2+sin(i*4.52)*2)))
-	stain(path,Color("22100a"))
+	stain(path,NIGHT)
 	for i in path.size(): path[i].y -= 4
-	stain(path,Color("ffe0aa"))
-	draw_colored_polygon(path,Color("e7c592ac"))
+	stain(path,STOCK)
+	draw_colored_polygon(path,Color("f6efdf85"))
 	for side in [-1,1]:
 		var px = x+side*(width/2-11)
 		draw_line(Vector2(px,y-height/2+8),Vector2(px,y+height/2-15),Color("80371a"),2,true)
 		gem(px,y,6,SEAL)
 	ink_lines(t,x,y-4,width-52,height-24,fs)
 
-func ink_lines(t,x,y,width,height,fs,ink=Color("28170e")):
+func ink_lines(t,x,y,width,height,fs,ink=NIGHT):
 	if "@" in t:
 		terms(t,x,y,width,height,fs,ink)
 		return
@@ -725,9 +790,9 @@ func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50):
 		var col = (TEXT if over else GOLD) if enabled else Color("ad9986")
 		var face = r.grow(-3)
 		var frame = cut(face,h*0.19)
-		stain(frame,Color("503328") if over else Color("28191bee" if enabled else "171317"))
-		rim(frame,col if over else Color("99744f" if enabled else "554337"),1.7)
-		draw_line(Vector2(x-w*0.32,face.position.y+4),Vector2(x+w*0.32,face.position.y+4),Color(col,0.23),1,true)
+		stain(cut(Rect2(face.position+Vector2(1,3),face.size),h*0.19),Color("050b16"))
+		stain(frame,Color("354e6a") if over else (INK if enabled else NIGHT))
+		rim(frame,col if over else (LINE if enabled else Color("465467")),1.7)
 		if icon>=0 and enabled: caption(icon,t,x,y,fs,col,w-h*0.61)
 		else: label(t,x,y,fs,col,w-h*0.55)
 		return
@@ -779,12 +844,11 @@ func card_figure(id,c,d,tint=Color.WHITE):
 		draw_texture_rect_region(ALLIES,Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d),extra_art(ALLIES,id),tint)
 
 func mana_jewel(c,r,value):
-	gem(c.x,c.y,r*1.22,Color("140c13"))
-	gem(c.x,c.y,r*1.12,GOLD)
-	gem(c.x,c.y,r*1.02,BLUE)
-	gem(c.x,c.y,r*0.91,Color("0d355e"))
-	draw_colored_polygon(PackedVector2Array([c+Vector2.UP*r*0.91,c+Vector2.LEFT*r*0.91,c+Vector2.RIGHT*r*0.91]),Color("429bce78"))
-	label(value,c.x,c.y-r*0.055,r*1.15,TEXT)
+	gem(c.x+1,c.y+3,r*1.15,NIGHT)
+	var paper_tag = PackedVector2Array([c+Vector2.UP*r,c+Vector2.RIGHT*r,c+Vector2.DOWN*r,c+Vector2.LEFT*r])
+	stain(paper_tag,STOCK)
+	rim(paper_tag,TEXT,1.4)
+	label(value,c.x,c.y-r*0.055,r*1.15,NIGHT)
 
 func is_evolved(id):
 	return not menu and overlay!="gallery" and not Run.is_spell(id) and game.evolved(id)
@@ -801,27 +865,17 @@ func ability_tag(id):
 func beast(id,r,foe=false):
 	var spell = not foe and Run.is_spell(id)
 	var hue = Color(HALOS[id]) if foe else (MAGIC if spell else Color(L.CULTS[Run.cult(id,chosen)][2]))
-	var c = r.get_center()
 	var d = minf(r.size.x,r.size.y)
-	var path = cut(r,d*0.105)
+	var path = cut(r,d*0.055)
 	portrait(r,path,id,foe)
-	rim(path,Color("13090b"),4)
-	rim(path,GOLD,1.8)
-	rim(cut(r.grow(-4),d*0.09),Color(hue,0.58),1.15)
-	for sx in [-1,1]:
-		var jewel = c+Vector2(sx*(r.size.x*0.5-6),0)
-		gem(jewel.x,jewel.y,d*0.05,INK)
-		gem(jewel.x,jewel.y,d*0.033,hue)
-		for sy in [-1,1]:
-			var corner = c+Vector2(sx,sy)*(r.size*0.5-Vector2.ONE*d*0.085)
-			star(corner,d*0.055,GOLD)
-			gem(corner.x,corner.y,d*0.02,hue)
+	rim(path,STOCK,clampf(d*0.031,2,6))
+	rim(cut(r.grow(-2),d*0.048),Color(hue,0.7),1.25)
 
 func card_plaque(r,id,y,h):
 	var color = MAGIC if Run.is_spell(id) else Color(L.CULTS[Run.cult(id,chosen)][2])
 	var panel = Rect2(r.position.x+3,y-h/2,r.size.x-6,h)
 	var shape = cut(panel,h*0.26)
-	stain(shape,Color("130f13").lerp(color,0.21))
+	stain(shape,NIGHT.lerp(color,0.19))
 	rim(shape,Color(color,0.76),1.5)
 	label(card_data(id)[0],r.get_center().x,y,h*0.69,TEXT,r.size.x-24)
 	for side in [-1,1]:
@@ -842,7 +896,7 @@ func _draw():
 		scene_stamp = stamp
 		scene_age = clock
 	var calm = menu or s.phase!="battle"
-	var tint = Color("ffac73")
+	var tint = Color("a6c4df")
 	if not menu:
 		match s.phase:
 			"free","reward": tint = Color("ffe6a3")
@@ -878,6 +932,8 @@ func _draw():
 			_: ending()
 	if not menu and s.phase=="battle" and overlay=="":
 		crisis_border()
+		if rite=="invoke" and rite_time>0: draw_god_power()
+		draw_departures()
 		if dragging>=0: moving_card()
 	if finish_time>0 and not menu and s.phase!="battle":
 		final_impact()
@@ -917,13 +973,10 @@ func _draw():
 func cover_weather(r):
 	if page!=0: return
 	var d = r.size.x
-	var sun = r.position+r.size*Vector2(0.61,0.205)
-	glow(sun,d*0.25,Color("ff2504"),0.17+0.12*sin(clock*1.6))
-	for i in 5:
-		var t = fposmod(clock*0.022+0.18*i,1)
-		var cloud = r.position+r.size*Vector2(0.17+t*0.66,0.23+i*0.053)
-		for j in 4:
-			draw_colored_polygon(oval(cloud+Vector2(d*0.027*j,3*sin(j)),d*0.066,d*0.017),Color(0.37,0.16,0.08,0.07*sin(PI*t)))
+	for i in 26:
+		var t = fposmod(clock*(0.045+0.009*(i%4))+i*0.618,1)
+		var p = r.position+r.size*Vector2(0.13+0.74*fposmod(i*0.381,1)+0.03*sin(clock+i),0.19+t*0.76)
+		gem(p.x,p.y,d*(0.002+i%3*0.001),Color(STOCK,0.73*sin(PI*t)))
 	var flight = fmod(clock,15)/6
 	if flight<1:
 		for i in 3:
@@ -942,15 +995,15 @@ func cult_light(r,i):
 const INK_RED = Color("761e14")
 
 func codex(r):
-	stain(cut(r,17),Color("5b261a"))
+	stain(cut(r,17),INK)
 	for i in 4:
 		var leaf = cut(r.grow(-3-i*3),16)
-		stain(leaf,Color("cca879"))
-		rim(leaf,Color("51331c"),1.5)
+		stain(leaf,Color("c4c6c8"))
+		rim(leaf,NIGHT,1.5)
 	var paper = r.grow(-13)
-	stain(cut(paper,20),Color("f7d8a4"))
-	draw_colored_polygon(cut(paper,20),Color("f4d8a8a6"))
-	rim(cut(paper.grow(-9),15),Color("a36138"),1.4)
+	stain(cut(paper,20),STOCK)
+	draw_colored_polygon(cut(paper,20),Color("eee5d7a6"))
+	rim(cut(paper.grow(-9),15),Color("816d65"),1.4)
 	var spine = paper.position.x+(7 if phone else paper.size.x*0.405)
 	var dark = Color("48220cb0")
 	var clear = Color("48220c00")
@@ -976,29 +1029,27 @@ func paper_link(t,x,y,w,action,arg=0,enabled=true):
 		draw_line(Vector2(x-dx,y+fs*0.72),Vector2(x+dx,y+fs*0.72),color,3 if over else 1,true)
 
 const VOWS = preload("res://art/vows2.png")
-const DOCTOR = preload("res://art/vows.png")
 const OMENS = preload("res://art/omens.png")
 const FATES = preload("res://art/fates.png")
 const TABLEAUX = preload("res://art/tableaux.png")
 
+# Crop within a single atlas cell. Keep the horizon stable on wide displays.
+func paper_crop(src,target_size,vertical_anchor):
+	var crop = target_size*minf(src.size.x/target_size.x,src.size.y/target_size.y)
+	return Rect2(src.position+(src.size-crop)*Vector2(0.5,vertical_anchor),crop)
+
 func print_cell(tex,n,cols,r,tint=Color.WHITE):
 	var cell = tex.get_size()/Vector2(cols,2)
 	var src = Rect2(Vector2(n%cols,n/cols)*cell,cell).grow(-5)
-	var ratio = src.size.x/src.size.y
-	var wanted = r.size.x/r.size.y
-	if ratio>wanted: src = src.grow_individual(-(src.size.x-src.size.y*wanted)*0.5,0,-(src.size.x-src.size.y*wanted)*0.5,0)
-	else:
-		var crop = src.size.y-src.size.x/wanted
-		src.position.y += crop*(0.09 if tex in [VOWS,DOCTOR,OMENS,TABLEAUX] else 0.32)
-		src.size.y -= crop
-	draw_texture_rect_region(tex,r,src,tint)
+	var anchor = 0.09 if tex in [VOWS,OMENS,TABLEAUX] else 0.32
+	draw_texture_rect_region(tex,r,paper_crop(src,r.size,anchor),tint)
 
 func wash(r,a,b,horizontal=false):
 	var pts = PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)])
 	draw_polygon(pts,PackedColorArray([a,b,b,a] if horizontal else [a,a,b,b]))
 
 func full_print(tex,id,cols,r,side):
-	var shade = Color("100b0b")
+	var shade = NIGHT
 	draw_rect(Rect2(-origin,size),shade)
 	print_cell(tex,id,cols,r)
 	if side:
@@ -1016,7 +1067,7 @@ func home():
 	var y = (H-h)/2 if side else H-h-12
 	var w = panel-44
 	var art = Rect2(-origin.x,-origin.y,W-panel*0.87+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,y+origin.y+h*0.15)
-	full_print(DOCTOR if chosen==4 else VOWS,chosen,3,art,side)
+	full_print(VOWS,chosen,3,art,side)
 	if side:
 		draw_line(Vector2(W-panel+8,y+30),Vector2(W-panel+8,y+h-30),LINE,1,true)
 		star(Vector2(W-panel+8,H/2),10,GOLD)
@@ -1124,7 +1175,7 @@ func cult_gift(rect,fs,hue):
 	var h = rect.size.y
 	var w = rect.size.x
 	var pad = minf(fs,w*0.044)
-	box(rect,Color("1c1217f7"),hue,1.6)
+	box(rect,Color(INK,0.97),hue,1.6)
 	var level = gift[1]
 	var difficulty = ["Легко","Средне","Сложно"][level-1]
 	var dw = minf(w*0.31,fs*6.2)
@@ -1194,6 +1245,7 @@ func gift_popup():
 
 func hero_health(x,y,scale_factor):
 	var c = Vector2(x,y-8*scale_factor)
+	hero_center = c
 	var radius = 54*scale_factor
 	var fraction = float(s.hp)/Run.MAX_HP
 	var edge = RED if fraction<=0.25 else GOLD
@@ -1205,11 +1257,11 @@ func hero_health(x,y,scale_factor):
 		if s.legacy[0]!=Run.Leader.WANDERER:
 			uv.append((Vector2(2.5,2.38)+(v-c)*0.334/radius)/4)
 			continue
-		var eye_line = Vector2(0.5,0.5) if chosen==4 else Vector2(0.5,0.349)
-		var zoom = 0.46 if chosen==4 else 0.315
+		var eye_line = Vector2(0.5,0.4)
+		var zoom = 0.36
 		uv.append((Vector2(chosen%3,chosen/3)+eye_line+(v-c)*zoom/radius)/Vector2(3,2))
 	draw_circle(c,radius+4,INK)
-	var avatar = HERO if chosen==4 else VOWS
+	var avatar = VOWS
 	if s.legacy[0]!=Run.Leader.WANDERER: avatar = ALT_FOES if s.legacy[0]==Run.Leader.AGATHA else SPIRITS
 	draw_colored_polygon(pts,Color.WHITE,uv,avatar)
 	rim(pts,edge,2.4)
@@ -1266,7 +1318,7 @@ func press_icon(p):
 		if not ACTION_HINTS.has(b[1]) and b[1]!="card" and b[1]!="lane" and b[1]!="treasure" and b[1]!="swap": return false
 		if b[1]=="lane" and not s.field[b[2]]: return false
 		if b[1]=="treasure" and b[2]<0: return false
-		if s.get("guide",false) and not menu: return false
+		if s.get("guide",false) and not menu and b[1]!="card": return false
 		held = b
 		down_at = clock
 		held_area = b[0]
@@ -1407,13 +1459,23 @@ func rune_eye(c,r,count,eye_only=false):
 var preview_runes = 1
 
 const RUNE_EFFECTS = {
-	1: "Жертва даёт 1@Мана, наносит 2@Урон и зажигает 1@Руна. Победа над Жрецом солнца зажигает 2@Руна. Жертвы необязательны.",
-	3: "От 3@Руна жертва стоит 2@Жизнь и даёт 2@Мана и 5@Урон. Третья чаша сохраняет бонус даже при бесплатном обряде.",
-	4: "Ваши существа получают +1@Сила. Со следующего хода каждый удар врага наносит ещё 1@Урон.",
-	8: "Со следующего хода вам +1@Мана, врагу +1@Удар. В финале вы сами решите, будить ли бога."
+	0: "Победите в пяти боях без единой руны, чтобы открыть особый финал. Избегайте жертв и наград с рунами.",
+	1: "Жертва обычно даёт 1@Мана, наносит 2@Урон и зажигает 1@Руна. Победа над Жрецом солнца даёт 2@Руна. Руны сохраняются между боями.",
+	3: "Жертвы сильнее, но стоят здоровья. Обычно за 2@Жизнь вы получаете 2@Мана и наносите 5@Урон. Третья чаша отменяет плату за каждый третий обряд.",
+	4: "Каждому союзнику +1@Сила. Три союзника нанесут на 3 урона больше. Со следующего хода каждый удар врага тоже сильнее на 1.",
+	8: "Каждый ход +1@Мана. Враги бьют ещё на 1 сильнее. Будить ли бога, решите после пятой победы."
 }
 
-func awakening_guide(after_turn=false):
+const GOD_PROMISES = [
+	"Нема обещает вернуть умерших домой.",
+	"Рагор обещает положить конец зиме.",
+	"Ива обещает залечить раны земли.",
+	"Вей обещает мир, где никто не ошибается.",
+	"Мора обещает вернуть дыхание больным.",
+	"Аур обещает вернуть солнце."
+]
+
+func awakening_guide():
 	buttons.clear()
 	tip_targets.clear()
 	hovered_tip = ""
@@ -1422,28 +1484,28 @@ func awakening_guide(after_turn=false):
 	var w = minf(W-36,686 if phone else 840)
 	var h = minf(H-32,1060 if phone else 668)
 	var y = (H-h)/2
-	if after_turn: draw_rect(Rect2(-origin,size),Color("0a0806db"))
 	var paper_rect = Rect2(x-w/2,y,w,h)
-	box(paper_rect,Color("170d0a"),GOLD,2)
-	var title = "Вы отбили удар" if after_turn else "Пробуждение бога"
-	label(title,x,y+h*0.072,fs*1.48,GOLD,w-54)
-	if after_turn:
-		caption(2,"Союзник прикрыл вас. Вы не ранены.",x,y+h*0.143,fs-1,GREEN,w-74)
-	else:
-		label(L.CULTS[chosen][3] if menu else "Зажжено  ·  %d@Руна из 8"%s.faith,x,y+h*0.143,fs,Color(L.CULTS[chosen][2]),w-62)
+	box(paper_rect,NIGHT,GOLD,2)
+	var hero = chosen if menu else s.hero
+	var gift = preview_runes==8
+	var in_battle = gift and not menu and s.phase=="battle" and s.faith==8
+	var subtitle = L.CULTS[hero][3] if menu or gift else "Зажжено  ·  %d@Руна из 8"%s.faith
+	label(L.GOD_POWERS[hero][0] if gift else "Пробуждение бога",x,y+h*0.072,fs*1.48,GOLD,w-54)
+	label(subtitle,x,y+h*0.143,fs,Color(L.CULTS[hero][2]),w-62)
 	var c = Vector2(x,y+h*0.26)
 	var r = minf(w/11.6,h*0.078)
 	glow(c,r*2.35,RED,0.17+0.07*sin(clock*2))
 	rune_eye(c,r,preview_runes)
-	var intro = "Глаз вверху показывает, как просыпается бог. Руны горят до конца пути. В бою коснитесь глаза для подсказки."
-	if not after_turn: intro = "Чем больше рун горит, тем ближе бог к пробуждению. Руны сохраняются между боями."
-	para(intro,x,y+h*0.404,w-68,fs,TEXT)
-	label("Пробуждение  ·  нажмите на число" if after_turn else "Пример  ·  нажмите на число",x,y+h*0.519,fs-2,GOLD,w-62)
-	var step = w*0.183
+	var intro = "На 8 рунах откроется дар бога в бою. После пятой победы вы сможете пробудить его и увидеть финал культа."
+	if gift: intro = L.GOD_POWERS[hero][1]
+	ink_lines(intro,x,y+h*0.406,w-68,h*0.166,fs,TEXT)
+	label("8 рун · бесплатно один раз за бой" if gift else "Сравните эффекты · выберите число рун",x,y+h*0.519,fs-2,GOLD,w-62)
+	var levels = RUNE_EFFECTS.keys()
+	var step = w*0.17
 	var rad = fs*1.24
-	for i in 4:
-		var n = [1,3,4,8][i]
-		var point = Vector2(x+(i-1.5)*step,y+h*0.602)
+	for i in levels.size():
+		var n = levels[i]
+		var point = Vector2(x+(i-2)*step,y+h*0.602)
 		var on = n==preview_runes
 		var over = hit(Rect2(point-Vector2(step*0.48,rad*1.27),Vector2(step*0.96,rad*2.54)),"preview",n)
 		if on or over: glow(point,rad*1.6,RED,0.54)
@@ -1451,8 +1513,20 @@ func awakening_guide(after_turn=false):
 		draw_arc(point,rad,0,TAU,48,GOLD if on or over else LINE,2,true)
 		if on: draw_arc(point,rad-5,0,TAU,48,GOLD,1,true)
 		label(n,point.x,point.y,fs*1.27,TEXT if on else GOLD)
-	chronicle(RUNE_EFFECTS[preview_runes],x,y+h*0.765,w-50,h*0.204,fs-1)
-	btn("Продолжить бой" if after_turn else "Понятно",x,y+h*0.93,w*0.72,"understood" if after_turn else "close",0,true,true,fs*2.78)
+	var description = RUNE_EFFECTS[preview_runes]
+	var available = false
+	if in_battle:
+		var effect = game.god_power()
+		available = effect.reason.is_empty()
+		description = (effect.result if available else effect.reason)+"\n"+description
+	elif gift:
+		description = GOD_PROMISES[hero]+" "+description
+	chronicle(description,x,y+h*0.765,w-50,h*0.204,fs-1)
+	if available:
+		btn("Назад",x-w*0.274,y+h*0.93,w*0.354,"close",0,false,true,fs*2.78)
+		btn("Применить дар",x+w*0.184,y+h*0.93,w*0.54,"invoke",0,true,true,fs*2.78)
+	else:
+		btn("Понятно",x,y+h*0.93,w*0.72,"close",0,true,true,fs*2.78)
 
 func health_seal(c,r):
 	draw_circle(c,r+3,INK)
@@ -1476,7 +1550,7 @@ func top():
 	var y = 49 if phone else 33
 	var r = 35 if phone else 24
 	var edge = 77 if phone else 54
-	box(Rect2(-origin.x,0,size.x,y*2),Color("0c090bee"),LINE)
+	box(Rect2(-origin.x,0,size.x,y*2),Color("0d1625f5"),LINE)
 	if s.phase=="battle":
 		control_icon("book",Vector2(edge,y),r)
 	else:
@@ -1487,12 +1561,17 @@ func top():
 	rune_eye(Vector2(W/2,y),r*1.12,s.faith)
 	# The glyphs alone do not read as a counter, so name the count under the eye.
 	var count_text = "Руны %d / 8"%s.faith
+	var gift = s.phase=="battle" and s.faith==8
+	var charged = gift and not s.get("god_used",false)
+	if gift:
+		count_text = "8 / 8  ·  Открыть дар" if charged else "8 / 8  ·  Дар использован"
+		if charged: glow(Vector2(W/2,y),r*2.1,GOLD,0.22+0.12*sin(clock*4))
 	var count_fs = int(r*0.6) if phone else 18
 	var count_w = FONT.get_string_size(count_text,HORIZONTAL_ALIGNMENT_LEFT,-1,count_fs).x+count_fs*1.2
 	var plaque = Rect2(W/2-count_w/2,y*2-r*0.32-count_fs*0.62,count_w,count_fs*1.24)
-	stain(cut(plaque,count_fs*0.3),Color("0c090bf2"))
-	rim(cut(plaque,count_fs*0.3),Color(LINE,0.8),1)
-	label(count_text,W/2,plaque.get_center().y,count_fs,Color("e8957a") if s.faith else MUTED,count_w)
+	stain(cut(plaque,count_fs*0.3),NIGHT)
+	rim(cut(plaque,count_fs*0.3),GOLD if charged else Color(LINE,0.8),1)
+	label(count_text,W/2,plaque.get_center().y,count_fs,GOLD if charged else (Color("e8957a") if s.faith else MUTED),count_w)
 	hit(Rect2(W/2-r*5.45,0,r*10.9,y*2),"awakening")
 	if not phone:
 		if W>=920: caption(0,chapter_name(),W*0.74,y,21,MUTED,160)
@@ -1506,10 +1585,14 @@ var destination = 0
 var treasure = -2 # No selection. The healing cup uses -1.
 var blessing_time = 0.0
 var blessing_id = -1
+var blessing_source = Vector2.ZERO
+var reward_positions = {}
+var reward_at = -1.0
 
 func scene_floor(tex,top,tint):
 	var area = Rect2(-origin.x,top,size.x,H+origin.y-top)
-	draw_texture_rect(tex,area,false,tint)
+	var src = paper_crop(Rect2(Vector2.ZERO,tex.get_size()),area.size,0.1)
+	draw_texture_rect_region(tex,area,src,tint)
 
 func path_dots(start,finish,selected):
 	var color = Color("891913") if selected else Color("503620")
@@ -1536,7 +1619,7 @@ func tide_line():
 
 func road():
 	if s.stage==0:
-		scene_floor(ARENA,98 if phone else 67,Color("796563"))
+		scene_floor(ARENA,98 if phone else 67,Color("969eae"))
 		if s.cleared: open_gates()
 		elif phone: mobile_gate()
 		else: gate()
@@ -1555,7 +1638,7 @@ func road():
 	if s.region>=0:
 		draw_rect(sheet,Color(L.REGIONS[s.region][5],0.27))
 		region_motes(sheet,s.region)
-	var fog = Color("110b09")
+	var fog = NIGHT
 	if wide:
 		wash(Rect2(map_w-115,top_y,115,H-top_y),Color(fog,0),fog,true)
 	else:
@@ -1578,7 +1661,7 @@ func road():
 	var cx = (map_w+W)/2 if wide else x
 	var width = W-map_w-22 if wide else W-42
 	var title_y = top_y+fs*1.43
-	if not wide: stain(clasp(Rect2(x-253,title_y-fs,506,fs*2)),Color("24140af2"))
+	if not wide: stain(clasp(Rect2(x-253,title_y-fs,506,fs*2)),INK)
 	label(title,cx,title_y,fs+9,GOLD,width-24)
 	var tale_h = 165 if wide else fs*4.9
 	var tale_y = title_y+fs*1.27+tale_h/2
@@ -1613,7 +1696,7 @@ func road():
 		var y = r.end.y+fs*0.65
 		var w = map_w*0.318
 		var ribbon = clasp(Rect2(p.x-w/2,y-fs*0.86,w,fs*1.72))
-		stain(ribbon,Color("822416") if selected else Color("261c11"))
+		stain(ribbon,SEAL if selected else INK)
 		rim(ribbon,GOLD if selected else LINE,2)
 		label(L.FOES[id][0],p.x,y,fs,TEXT,w-30)
 		if paths.size()>1:
@@ -1626,7 +1709,7 @@ func road():
 		var pw = minf(map_w*0.55,fs*11)
 		var py = pt+fs*0.94
 		var tag = Rect2(x-pw/2,py-fs*0.78,pw,fs*1.56)
-		stain(clasp(tag),Color("34200ef0"))
+		stain(clasp(tag),INK)
 		rim(clasp(tag),LINE,1.3)
 		label(prompt,x,py,fs-2,GOLD,pw-22)
 	var radius = minf(room*0.103,fs*1.92)
@@ -1681,7 +1764,7 @@ func reward():
 		label("Выберите форму · +2@Сила +2@Жизнь",x,title_y,fs+8,GOLD,header.size.x-48)
 		ink_lines("Обе формы · "+gift[0]+". "+L.BATTLE_TRAITS[Run.slot_of(treasure)][int(game.has_trait(treasure,0))],x,title_y+fs*1.78,header.size.x-58,fs*2.35,fs-2,TEXT)
 	else:
-		label("Печать разбита",x,title_y,fs+12,GOLD)
+		label("Первая победа" if s.get("mentor",false) and s.stage==0 else "Печать разбита",x,title_y,fs+12,GOLD)
 		para("Победа в Бездне  ·  Волна %d  ·  Рекорд %d"%[s.depth,s.record] if s.depth>0 else L.ECHOES[s.foe],x,title_y+fs*1.78,header.size.x-90,fs-2)
 	var stacked = W<920 and H>=900
 	var gap = minf(W/(2.2 if stacked else 3.32),space*0.46)
@@ -1690,17 +1773,25 @@ func reward():
 	var cy = top_y+space*(0.382 if stacked else 0.461)
 	var button_h = 98 if phone else 62
 	var by = H-button_h/2-18
+	reward_positions.clear()
 	for i in 3:
 		var id = s.options[i] if i<2 else -1
 		var selected = treasure==id
 		var center = Vector2(x+(i-(0.5 if stacked else 1))*gap,cy)
 		if stacked and i==2: center = Vector2(x,top_y+space*0.66)
+		# The choice should settle after the killing blow, not behind it.
+		var elapsed = clock-reward_at
+		var reveal = smoothstep(0.0,0.29,elapsed-i*0.055)
+		center.y += (1.0-reveal)*h*0.16
+		reward_positions[id] = center
 		var enabled = id>=0 or s.hp<24
 		var bounds = Vector2(w,h) if i<2 else Vector2(w,h*0.47)
 		var r = Rect2(center-bounds/2,bounds)
 		var angle = (i-0.5)*0.075 if i<2 and not selected else 0.0
+		angle += (i-0.5)*0.27*(1.0-reveal) if i<2 else 0.0
 		var over = enabled and r.has_point(center+(hover-center).rotated(-angle))
 		var lift = 1.045 if selected else (1.025 if over else 1.0)
+		lift *= 0.82+0.18*reveal
 		if enabled: buttons.append([Rect2(center-bounds*lift/2,bounds*lift),"treasure",id,angle])
 		draw_set_transform(origin+center-center.rotated(angle)*lift,angle,Vector2.ONE*lift)
 		if selected or over:
@@ -1750,21 +1841,24 @@ func reward():
 	elif treasure==-2:
 		stain(clasp(Rect2(x-minf(W-20,720)/2,by-fs*1.78,minf(W-20,720),fs*3.1)),Color("100904ed"))
 		label("Выберите карту или лечение" if s.hp<24 else "Выберите карту",x,by-fs*0.75,fs+5,GOLD,W-40)
-		label("Удерживайте карту для осмотра · дар получат все копии",x,by+fs*0.64,fs-2,TEXT,W-38)
+		var guide_reward = s.get("mentor",false) and s.stage==0
+		label("Затем выберите дар. Его получат все копии карты." if guide_reward else "Удерживайте карту для осмотра · дар получат все копии",x,by+fs*0.64,fs-2,TEXT,W-38)
 	else:
 		var action = "Выпить из чаши" if treasure<0 else "Усилить все копии · "+game.card(treasure)[0]
 		btn(action,x,by,minf(W-62,650),"reward",treasure,true,true,button_h)
 
 func blessing():
 	var t = 1-blessing_time/0.85
-	var c = Vector2(W/2,H*(0.53-t*0.09))
-	var d = minf(W,H)*0.39
+	var rise = 1.0-pow(1.0-minf(1.0,t*2.7),3)
+	var c = blessing_source.lerp(Vector2(W/2,H*(0.53-t*0.09)),rise)
+	var d = minf(W,H)*0.39*(0.55+0.45*rise+sin(PI*t)*0.06)
 	var fade = minf(1,blessing_time*3)
 	draw_rect(Rect2(-origin,size),Color(0.03,0.01,0,0.7*fade))
 	glow(c,d,GOLD,fade)
+	burst(c,d*0.71,(t-0.18)*1.5,GOLD)
 	if blessing_id>=0:
 		card_figure(blessing_id,c,d,Color(Color.WHITE,fade))
-		label(blessing_text,c.x,c.y+d*0.59,39,Color(GOLD,fade))
+		if t>0.24: label(blessing_text,c.x,c.y+d*0.59,39,Color(GOLD,fade),W-30)
 	else:
 		symbol("Жизнь",c,d*0.38,Color(RED,fade))
 
@@ -1871,10 +1965,44 @@ var suffered = 0
 var rite = ""
 var rite_lane = -1
 var rite_time = 0.0
+var offered_id = -1
 var strike_combo = ""
 var legend_flash = -1
 var hand_angle = 0.0
 var pivot = Vector2.ZERO
+var hero_center = Vector2.ZERO
+var god_effect = {}
+
+func draw_god_power():
+	var t = 1.0-rite_time/0.78
+	var origin_eye = Vector2(W/2,49 if phone else 33)
+	var shade = Color(L.CULTS[s.hero][2]).lightened(0.18)
+	var fs = 37 if phone else 30
+	glow(origin_eye,fs*4,shade,1-t)
+	var p = god_effect
+	if p.damage:
+		var foe = Vector2(W/2,origin_eye.y+lanes[0].position.y*0.52)
+		god_ray(origin_eye,foe,t,shade,fs,"−%d"%p.damage)
+	if p.heal: god_ray(origin_eye,hero_center,t,shade,fs,"+%d"%p.heal)
+	for i in 3:
+		var effect = ""
+		if p.lane==i: effect = "Возвращение"
+		elif p.ward[i]: effect = "−%d"%p.ward[i]
+		elif p.life[i]: effect = "+%d / +%d"%[p.attack[i],p.life[i]]
+		elif p.attack[i]: effect = "+%d"%p.attack[i]
+		if effect: god_ray(origin_eye,lanes[i].get_center(),t,shade,fs,effect)
+
+func god_ray(start,end,t,shade,fs,words):
+	var pos = start.lerp(end,smoothstep(0.0,0.42,t))
+	var tail = start.lerp(end,smoothstep(0.16,0.55,t))
+	if t<0.55:
+		draw_line(tail,pos,Color(shade,0.65),4,true)
+		glow(pos,fs*1.6,shade,0.65)
+		star(pos,fs*0.51,GOLD)
+	if t>=0.38:
+		var progress = (t-0.38)/0.62
+		burst(end,fs*3,progress,shade)
+		floating(end,words,progress,fs if words.length()<10 else fs*0.68,shade)
 
 func ritual(kind,lane):
 	rite = kind
@@ -1925,7 +2053,7 @@ func battle_niche(r,hue,elite,highlight):
 	var d = minf(r.size.x,r.size.y)
 	var line = GOLD if elite or highlight else hue.lerp(GOLD,0.44)
 	var shape = arch(r,0.47)
-	stain(shape,Color("100912"))
+	stain(shape,INK)
 	var colors = PackedColorArray()
 	for v in shape:
 		var t = (v.y-r.position.y)/r.size.y
@@ -1941,7 +2069,7 @@ func battle_niche(r,hue,elite,highlight):
 		draw_line(sun+u*d*0.26,sun+u*d*edge,Color(line,0.75),1.25,true)
 	for k in [0.26,0.34,0.405]:
 		draw_arc(sun,d*k,0,TAU,52,Color(line,0.83),1.4,true)
-	rim(shape,Color("130a07"),7)
+	rim(shape,NIGHT,7)
 	rim(shape,line,3 if highlight or elite else 2)
 	rim(arch(r.grow(-5),0.47),Color(line,0.68),1.3)
 	for side in [-1,1]:
@@ -1997,18 +2125,21 @@ func foe_counter(panel,fs,poisoned):
 func battlefield(top,row,h,span):
 	var fade = 186 if phone else 65
 	var area = Rect2(-origin.x,top,size.x,row+h-top+fade)
-	draw_texture_rect(TABLE,Rect2(-origin.x,top,size.x,size.y-top-origin.y),false,Color("ae9990"))
+	var table = Rect2(-origin.x,area.end.y,size.x,size.y-origin.y-area.end.y)
+	if table.size.y>0:
+		var surface = paper_crop(Rect2(Vector2.ZERO,TABLE.get_size()),table.size,1.0)
+		draw_texture_rect_region(TABLE,table,surface)
 	lanes.clear()
 	var scene = L.REGIONS[s.region][6] if s.region>=0 else HALL_INDEX[s.foe]
 	var hall = HALLS[scene/4]
 	var cell = hall.get_size()/2
 	var src = Rect2(Vector2(scene%2,(scene%4)/2)*cell,cell).grow(-3)
-	draw_texture_rect_region(hall,area,src,Color("dad3d2"))
+	draw_texture_rect_region(hall,area,paper_crop(src,area.size,0.57))
 	if s.region>=0:
 		draw_rect(area,Color(L.REGIONS[s.region][5],0.091))
 		region_motes(area,s.region)
-	wash(Rect2(-origin.x,row+h-45,size.x,fade+45),Color("170c0800"),Color("170c08"))
-	wash(Rect2(-origin.x,row+h+fade,size.x,90),Color("170c08"),Color("170c0800"))
+	wash(Rect2(-origin.x,row+h-45,size.x,fade+45),Color(NIGHT,0),NIGHT)
+	wash(Rect2(-origin.x,row+h+fade,size.x,90),NIGHT,Color(NIGHT,0))
 	var hue = Color(L.CULTS[chosen][2])
 	for side in [-1,1]:
 		var light = Vector2(W/2+side*span*0.45,row+h*0.54)
@@ -2039,7 +2170,7 @@ func battlefield(top,row,h,span):
 		var bh = fs*(2.92 if phone and side<0 else 2.03)
 		var panel = Rect2(point-Vector2(w,bh)/2,Vector2(w,bh))
 		var path = cut(panel,fs*0.47)
-		stain(path,Color("1a0b10f7"))
+		stain(path,Color(NIGHT,0.97))
 		draw_colored_polygon(path,Color(aura,0.14))
 		rim(path,GOLD if game.damage()>=s.enemy else LINE,1.5)
 		rim(cut(panel.grow(-4),fs*0.38),Color(GOLD,0.42),1)
@@ -2061,16 +2192,14 @@ func battlefield(top,row,h,span):
 				if not s.get("guide",false): tip_target("poison",poison_panel,"Яд добавит %d урона. После атаки останется %d."%[s.poison,game.next_poison()],true)
 		gem(point.x,point.y+bh/2,fs*0.17,GOLD)
 	hit(Rect2(cx-span/2,top,span,row-top),"foe")
-	if not s.get("guide",false) or s.turn!=1:
-		battle_niche(throne,aura,true,game.damage()>=s.enemy)
-		c.y = throne.get_center().y+sin(clock*1.8)*2
+	battle_niche(throne,aura,true,game.damage()>=s.enemy)
+	c.y = throne.get_center().y+sin(clock*1.8)*2
 	if wind>0:
 		c.y += d*0.12*sin(wind*TAU)
 		c.x += 6*sin(wind*33)*sin(wind*PI)
-	if not s.get("guide",false) or s.turn!=1:
-		foe_figure(c,throne.size.y)
-	if rite=="cast" and rite_time>0:
-		var t = 1-rite_time/0.78
+	foe_figure(c,throne.size.y)
+	if rite=="cast" and rite_time>0 and rite_time<0.5:
+		var t = 1-rite_time/0.5
 		glow(c,d*0.8,hue,0.8*(1-t))
 		draw_arc(c,d*(0.15+0.45*t),0,TAU,64,Color(hue,1-t),4,true)
 	if flash>0: glow(c,d*0.56,RED,flash)
@@ -2157,7 +2286,8 @@ func fighter(i,r,after,over=false):
 	var base = center+Vector2.DOWN*d*0.30
 	var ring = minf(r.size.x*0.41,h*0.51)
 	if danger: glow(center,ring*1.25,RED,0.31+sin(clock*4)*0.1)
-	if unit:
+	var landing = card_motion.landing(i,clock)
+	if unit and landing>=card_motion.ARRIVAL:
 		draw_colored_polygon(oval(base+Vector2(7,4),ring*0.92,ring*0.32),Color("050303cf"))
 		var frozen = s.frost==i and impact_time<=0.45
 		var hue = BLUE if frozen else Color(L.CULTS[Run.cult(unit.id,chosen)][2])
@@ -2172,7 +2302,12 @@ func fighter(i,r,after,over=false):
 		battle_niche(frame,hue,false,marked or over or unit.up)
 		var beat = clock*(1.55+Run.slot_of(unit.id)*0.27)+i*2
 		var pos = center+Vector2(1.7*cos(beat),sin(beat)*(2.2+Run.slot_of(unit.id)))
-		if rite_time>0 and rite_lane==i and rite=="summon": pos.y += d*0.16*pow(rite_time/0.78,4)
+		if landing<1.0:
+			var unfold = smoothstep(card_motion.ARRIVAL,1.0,landing)
+			pos.y += d*0.14*(1.0-unfold)
+			d *= 0.55+0.45*unfold
+		if rite_time>0 and rite_lane==i and rite=="boost":
+			d *= 1.0+0.15*sin(PI*clampf((0.78-rite_time)/0.31,0,1))
 		if impact_time>0.7:
 			var leap = sin((impact_time-0.7)*4*PI)
 			pos += Vector2((1-i)*0.25,-0.43)*d*leap
@@ -2218,12 +2353,19 @@ func fighter(i,r,after,over=false):
 		draw_colored_polygon(PackedVector2Array([p+Vector2(-10,fs*0.59),p+Vector2(0,fs*0.97),p+Vector2(10,fs*0.59)]),RED)
 	if rite_time>0 and rite_lane==i:
 		var t = maxf(0.025,1-rite_time/0.78)
+		if rite=="offer" and offered_id>=0 and t<0.65:
+			var lift = smoothstep(0.0,0.65,t)
+			card_figure(offered_id,center+Vector2.UP*h*0.34*lift,d*(1.0-0.64*lift),Color(Color.WHITE,1.0-lift))
+			burst(center,ring,t,RED)
 		if legend_flash>=0: legend_effect(center,d,t,legend_flash)
 		var ink = Color(L.CULTS[chosen][2]) if rite=="summon" else (GOLD if rite=="boost" else RED)
 		glow(center,ring,ink,1-t)
 		rim(oval(base,ring*t,ring*t*0.38),Color(ink,1-t),3)
 	if impact_time>0 and impact_time<0.45 and impact[i]!="":
 		var t = 1-impact_time/0.45
+		if old_field[i] and not unit and t<0.72:
+			var fall = smoothstep(0.0,0.72,t)
+			card_figure(old_field[i].id,center+Vector2.DOWN*h*0.21*fall,d*(1.0-0.45*fall),Color(Color.WHITE,1.0-fall))
 		if old_field[i]: floating(center,impact[i],t,fs+12,RED)
 
 var finish_time = 0.0
@@ -2248,6 +2390,11 @@ func final_impact():
 var dragging = -1
 var drag_point = Vector2.ZERO
 var drag_lane = -1
+var card_motion = preload("res://card_motion.gd").new()
+var mark_slot = -1
+var mark_time = -1.0
+var hand_lift = {}
+var hand_sizes = {}
 var hand_x = {}
 var hand_layout = Vector2.ZERO
 var hand_clock = 0.0
@@ -2256,6 +2403,22 @@ var hand_rects = {}
 var notice = ""
 var notice_until = 0.0
 var notice_seen = false
+
+func clear_card_motion():
+	card_motion.clear()
+	hand_lift.clear()
+	hand_sizes.clear()
+	hand_x.clear()
+	hand_rects.clear()
+	mark_slot = -1
+
+func start_deal(keep=-1):
+	card_motion.deal(s.hand,clock,keep)
+	hand_layout = size
+	hand_x.clear()
+	hand_sizes.clear()
+	hand_lift.clear()
+	mark_slot = -1
 
 func cancel_gesture():
 	gesture_kind = ""
@@ -2274,6 +2437,8 @@ func drop_target(point):
 	if Run.is_spell(s.hand[dragging]):
 		return SPELL_DROP if spell_area().has_point(point) and not game.spell_summary(s.hand[dragging]).is_empty() else -1
 	for i in lanes.size():
+		if s.get("guide",false) and i!=1: continue
+		if second_lesson() and i!=lesson_lane() and not lesson_ready(): continue
 		if lanes[i].grow_individual(4,4,4,20).has_point(point) and s.field[i]==null: return i
 	return -1
 
@@ -2281,6 +2446,7 @@ func drag_motion(point):
 	if dragging<0 and held and held_from.distance_to(point)>24:
 		if held[1]=="card":
 			dragging = held[2]
+			card_motion.arrivals.erase(dragging)
 			pinned_tip = ""
 		held = []
 	if dragging>=0:
@@ -2290,6 +2456,8 @@ func drag_motion(point):
 func release_card(point):
 	var slot = dragging
 	var lane = drop_target(point)
+	var pose = dragged_pose(slot,point)
+	card_motion.poses[slot] = pose
 	cancel_gesture()
 	if lane==SPELL_DROP:
 		activate("cast",slot)
@@ -2299,32 +2467,89 @@ func release_card(point):
 		focus = -1
 		activate("lane",lane)
 		buttons.clear()
-	elif game.card(s.hand[slot])[1]>s.mana:
-		notice = "Не хватает маны"
-		notice_until = clock+1.4
+	if lane>=0: return
+	card_motion.receive(slot,pose,clock,0.2)
+	if second_lesson() and not lesson_ready() and not Run.is_spell(s.hand[slot]):
+		lesson_note = "Ищи красное число. Прикрой круг под ним." if not s.field[lesson_lane()] else "Ты уже под защитой. Попробуй заклинание."
+		return
+	if game.card(s.hand[slot])[1]>s.mana:
+		battle_notice("Не хватает маны")
 	elif Run.is_spell(s.hand[slot]):
 		if game.spell_summary(s.hand[slot]).is_empty():
-			notice = "Сейчас заклинание не даст эффекта"
-			notice_until = clock+1.4
+			battle_notice("Сейчас заклинание не даст эффекта")
 	elif not null in s.field:
-		notice = "Все места заняты"
-		notice_until = clock+1.4
+		battle_notice("Все места заняты")
+
+func battle_notice(words,seconds=1.4):
+	if second_lesson() or last_lesson():
+		lesson_note = words
+	else:
+		notice = words
+		notice_until = clock+seconds
+
+func dragged_pose(slot,point):
+	var r = hand_rects[slot]
+	var c = point-Vector2(0,82 if phone else 57)
+	c = c.clamp(Vector2(82,88),Vector2(W-82,H-82))
+	var tilt = clampf((c.x-r.get_center().x)/W,-0.5,0.5)*0.23
+	return {"id":s.hand[slot],"center":c,"size":r.size,"angle":tilt,"scale":Vector2.ONE*0.78,"back":false}
 
 func moving_card():
-	var id = s.hand[dragging]
+	var pose = dragged_pose(dragging,drag_point)
+	var id = pose.id
+	var c = pose.center
 	var r = hand_rects[dragging]
 	var col = GOLD if drag_lane>=0 else (RED if game.card(id)[1]>s.mana else TEXT)
-	var c = drag_point-Vector2(0,82 if phone else 57)
-	c = c.clamp(Vector2(82,88),Vector2(W-82,H-82))
 	draw_line(r.get_center(),c,Color(col,0.46),3,true)
 	glow(c,116,col,0.4)
 	var d = 146 if phone else 111
-	var art = Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d)
-	box(art.grow(6),INK,col,3)
-	beast(id,art)
+	draw_flying_card(pose)
 	if Run.is_spell(id):
 		rim(cut(spell_area(),20),GOLD if drag_lane==SPELL_DROP else MAGIC,3)
 	elif drag_lane>=0: rim(oval(lanes[drag_lane].get_center(),d*0.68,d*0.27),GOLD,3)
+
+func draw_flying_card(pose):
+	var r = Rect2(-pose.size*0.5,pose.size)
+	draw_set_transform(origin+pose.center,pose.angle,pose.scale)
+	stain(cut(Rect2(r.position+Vector2(5,12),r.size),13),Color("040916a0"))
+	if pose.back:
+		box(r,INK,STOCK,3)
+		rim(cut(r.grow(-9),11),LINE,2)
+		var radius = minf(r.size.x,r.size.y)*0.24
+		for i in 16:
+			var ray = Vector2.from_angle(i*TAU/16)
+			draw_line(ray*radius,ray*radius*(1.38 if i%2 else 1.57),GOLD,2,true)
+		draw_circle(Vector2.ZERO,radius,STOCK)
+		draw_circle(Vector2.ZERO,radius*0.88,NIGHT)
+		star(Vector2.ZERO,radius*0.55,SEAL)
+	else:
+		box(r,INK,MAGIC if Run.is_spell(pose.id) else STOCK,3)
+		draw_card_front(r,pose.id,false)
+	draw_set_transform(origin)
+
+func draw_departures():
+	for f in card_motion.departures:
+		var t = card_motion.progress(f,clock)
+		var pose = f.from.duplicate()
+		if f.kind=="discard":
+			var end = Vector2(-pose.size.x*0.55,H+pose.size.y*0.35)
+			pose.center = pose.center.lerp(end,t*t)+Vector2.UP*sin(PI*t)*34
+			pose.angle -= t*0.65
+			pose.scale *= 1.0-0.42*t
+		else:
+			var spell = f.kind=="spell"
+			var target = Vector2(W/2,lanes[1].position.y*0.57) if spell else lanes[f.lane].get_center()
+			var travel = clampf(t/card_motion.ARRIVAL,0,1)
+			var arc = sin(travel*PI)
+			var finish = smoothstep(0.6,1.0,t)
+			pose.center = pose.center.lerp(target,smoothstep(0.0,1.0,travel))
+			pose.center += Vector2((target.x-W/2)*0.12,-pose.size.y*0.28)*arc
+			pose.angle = lerpf(pose.angle,0.0,travel)+arc*(0.14 if spell else -0.09)
+			pose.scale *= (1.0+0.12*arc)*(1.0-finish)
+			var color = MAGIC if spell else GOLD
+			glow(pose.center,pose.size.x*0.72,color,0.46*arc)
+			burst(target,pose.size.x*0.69,finish,color)
+		if pose.scale.y>0.04: draw_flying_card(pose)
 
 func hand_row(y,stride,height,room=-1.0):
 	var count = s.hand.size()-s.hand.count(null)
@@ -2335,33 +2560,40 @@ func hand_row(y,stride,height,room=-1.0):
 		y += height*(1-scale_factor)*0.5
 		stride *= scale_factor
 		height *= scale_factor
-	if count==0 and not s.get("guide",false):
+	if count==0 and not guided_turn():
 		var mid = y+height*0.5
 		var fs = 30 if phone else 23
 		var w = minf(stride*2.7,580)
 		trim(W/2,mid-fs*1.94,w*0.53)
 		label("В руке нет карт",W/2,mid-fs*0.66,fs+3,GOLD,w)
 		var next = "Усильте союзника или атакуйте" if s.mana>0 and s.field.any(func(u): return u and not u.up) else "Нажмите на мечи, чтобы завершить ход"
-		label(next,W/2,mid+fs*0.74,fs-2,TEXT,w)
+		if not last_lesson():
+			label(next,W/2,mid+fs*0.74,fs-2,TEXT,w)
 		trim(W/2,mid+fs*1.98,w*0.53)
 	var n = 0
 	var dt = maxf(0,clock-hand_clock)
 	hand_clock = clock
 	if hand_layout!=size:
 		hand_layout = size
-		hand_x.clear()
+		clear_card_motion()
 	hand_rects.clear()
 	for i in s.hand.size():
 		var id = s.hand[i]
 		if id==null:
 			hand_x.erase(i)
+			hand_lift.erase(i)
+			hand_sizes.erase(i)
+			card_motion.poses.erase(i)
 			continue
 		var target = W/2+(n-(count-1)*0.5)*stride
 		var current = lerpf(hand_x.get(i,target),target,1-exp(-dt*17))
 		hand_x[i] = target if absf(current-target)<0.6 else current
-		var r = Rect2(hand_x[i]-stride/2+5,y,stride-10,height)
+		var dimensions = Vector2(stride-10,height)
+		var current_size = hand_sizes.get(i,dimensions).lerp(dimensions,1-exp(-dt*17))
+		hand_sizes[i] = dimensions if current_size.distance_to(dimensions)<0.6 else current_size
+		var r = Rect2(Vector2(hand_x[i],y+height/2)-hand_sizes[i]/2,hand_sizes[i])
 		hand_rects[i] = r
-		if dragging!=i: hand_card(r,i,id,n-(count-1)*0.5)
+		if dragging!=i: hand_card(r,i,id,n-(count-1)*0.5,dt)
 		n += 1
 
 func crisis_border():
@@ -2393,9 +2625,9 @@ func burst(c,r,t,col):
 func gothic_header(y):
 	var x = W/2
 	var plate = clasp(Rect2(x-y*1.2,1,y*2.4,y*2-2))
-	stain(plate,Color("3b2b21"))
-	rim(plate,Color("c49b63"),2)
-	stain(clasp(Rect2(x-y*1.12,5,y*2.24,y*2-10)),Color("100b0b"))
+	stain(plate,INK)
+	rim(plate,LINE,2)
+	stain(clasp(Rect2(x-y*1.12,5,y*2.24,y*2-10)),NIGHT)
 	for side in [-1,1]:
 		for k in [-1,1]:
 			var p = Vector2(x+side*y*0.92,y+k*y*0.68)
@@ -2407,27 +2639,39 @@ func gothic_header(y):
 			var p = Vector2(x+side*y*(1.38+0.56*j),y*0.14)
 			draw_line(p,p+Vector2(0,y*0.16),LINE,1,true)
 			gem(p.x,p.y+y*0.16,y*0.065,LINE)
-func hand_card(r,i,id,offset):
+func hand_card(r,i,id,offset,dt):
 	var selected = pick==i
-	var large = phone
-	var lift = 7 if large else 4
+	var lift = 7 if phone else 4
 	if not s.get("guide",false): r.position.y += (abs(offset)-1)*lift*1.24
-	if selected: r.position.y -= lift
+	var up = 1.0 if selected else (0.62 if dragging<0 and overlay=="" and hand_rects[i].has_point(hover) else 0.0)
+	hand_lift[i] = lerpf(hand_lift.get(i,0.0),up,1.0-exp(-dt*21))
+	r.position.y -= hand_lift[i]*lift*1.65
+	if mark_slot==i and clock-mark_time<0.24:
+		r.position.y -= sin((clock-mark_time)*PI/0.24)*lift*1.7
 	pivot = r.get_center()
-	hand_angle = 0.0 if selected or s.get("guide",false) else offset*(0.067 if large else 0.052)
-	draw_set_transform(origin+pivot-pivot.rotated(hand_angle),hand_angle)
+	hand_angle = 0.0 if s.get("guide",false) else offset*(0.067 if phone else 0.052)*(1.0-hand_lift[i])
+	var pose = card_motion.pose_for_hand(i,id,r,hand_angle,clock,Vector2(W,H))
+	# Keep the landing slot available to fast players and the tutorial.
 	var hot = hit(r,"card",i)
-	var price = game.card(id)[1]
-	var st = [0,0] if Run.is_spell(id) else game.stats(id)
+	if card_motion.arrivals.has(i):
+		draw_flying_card(pose)
+		hand_angle = 0.0
+		return
+	draw_set_transform(origin+pivot-pivot.rotated(hand_angle),hand_angle)
 	if selected: glow(pivot,r.size.y*0.82,GOLD,0.45)
 	stain(cut(Rect2(r.position+Vector2(2,5),r.size),13),Color("090604bd"))
 	box(r,INK,GOLD if selected or hot else (MAGIC if Run.is_spell(id) else LINE),4 if selected else 2)
-	card_face(r,id,st[0]+game.extra_attack(),st[1],price)
-	if not Run.is_spell(id) and s.traits[id]: star(Vector2(r.end.x-17,r.position.y+18),13,GOLD)
-	if price>s.mana: stain(cut(r,14),Color("08060472"))
+	draw_card_front(r,id,true)
 	hold_mark(r,i)
 	draw_set_transform(origin)
 	hand_angle = 0.0
+
+func draw_card_front(r,id,interactive):
+	var price = game.card(id)[1]
+	var st = [0,0] if Run.is_spell(id) else game.stats(id)
+	card_face(r,id,st[0]+game.extra_attack(),st[1],price,interactive)
+	if not Run.is_spell(id) and s.traits[id]: star(Vector2(r.end.x-17,r.position.y+18),13,GOLD)
+	if interactive and price>s.mana: stain(cut(r,14),Color("08060472"))
 
 # Bookmark on the card's top edge: tap to keep the card for the next turn.
 func hold_mark(r,i):
@@ -2448,7 +2692,8 @@ func hold_mark(r,i):
 	if marked:
 		rim(cut(r.grow(-3),13),Color("d2503f"),3)
 	# Until the player first uses a bookmark, they glow to draw the eye.
-	if not marked and not s.profile.get("hold_taught",false) and not s.get("guide",false):
+	var show_bookmark = bookmark_lesson() if second_lesson() else not s.profile.get("hold_taught",false)
+	if not marked and show_bookmark:
 		glow(c+Vector2(0,fs*1.1),fs*1.7,GOLD,0.3+0.25*sin(clock*4))
 	# Unmarked bookmarks must read on any art: parchment fill, gold edge, a notch mark.
 	stain(ribbon,Color("c8392f") if marked else Color("e3cfa4"))
@@ -2472,6 +2717,7 @@ func hold_mark(r,i):
 
 func battle_hint(x,y,w):
 	var hint = ""
+	var free_turn = last_lesson()
 	if dragging>=0:
 		if game.card(s.hand[dragging])[1]>s.mana: hint = "Не хватает @Мана"
 		elif Run.is_spell(s.hand[dragging]):
@@ -2480,10 +2726,21 @@ func battle_hint(x,y,w):
 		elif not null in s.field: hint = "Все места заняты"
 		elif drag_lane>=0: hint = "Отпустите для призыва"
 		else: hint = "Перенесите на свободный круг"
+	elif free_turn and game.damage()>=s.enemy:
+		hint = "Урон %d, у врага %d жизни. Нажми на мечи, чтобы победить."%[game.damage(),s.enemy]
 	elif game.damage()>=s.enemy: hint = "Победный удар"
 	elif game.exposed_damage()>=s.hp: hint = "Ответ врага смертелен · закройте места под ударом" if null in s.field and game.drain()<s.hp else "Ответ врага смертелен"
 	elif clock<notice_until: hint = notice
+	elif free_turn:
+		if not lesson_note.is_empty(): hint = lesson_note
+		elif not game.previous.is_empty(): hint = "Стрелка отменяет последнее действие до атаки."
+		elif game.exposed_damage()>0: hint = "Прикрой круг под ударом или добей врага первым."
+		elif s.held: hint = "Карта с закладкой вернулась. Сыграй её в этот ход."
+		else: hint = "Призови ещё одно существо или усиль союзника."
 	elif rite_time>0 and rite!="summon": hint = s.message
+	elif s.get("mentor",false) and s.stage==1 and s.turn<=2 and not s.ritual:
+		if s.field.count(null)==3: hint = "8 рун откроют путь к финалу культа. Коснитесь глаза, чтобы узнать цену."
+		else: hint = "Коснитесь союзника и выберите «В жертву», чтобы увидеть условия. Обряд добровольный."
 	else:
 		hint = game.enemy_intent()
 		if game.chased(): hint = "Погоня −4@Жизнь" + (" · "+hint if hint else "")
@@ -2502,6 +2759,9 @@ func battle_hint(x,y,w):
 		else: hint = combo+"  ·  "+hint
 	if hint!="":
 		var color = GREEN if drag_lane>=0 else (RED if game.exposed_damage()>=s.hp else (GOLD if game.damage()>=s.enemy else TEXT))
+		if free_turn and dragging<0 and not combo:
+			mentor_panel(hint)
+			return
 		if phone: ink_lines(hint,x,y,w,66 if combo else 91,29,color)
 		else: label(hint,x,y,22,color,w)
 	else: trim(x,y,minf(360,w*0.5))
@@ -2518,6 +2778,8 @@ func battle():
 	var h = (162 if spread else 151)+extra*0.29
 	var row = 67+top_h+55
 	var hand = row+h+(73 if spread else 63)+extra*0.06
+	var teaching = guided_turn() or last_lesson()
+	if teaching: row = mini(row,hand-h-101)
 	var stride = minf((W-464)/3,(H-hand-14)*1.09) if spread else w
 	battlefield(67,row,h,span)
 	for i in 3:
@@ -2526,7 +2788,9 @@ func battle():
 		fighter(i,r,after,hit(r,"lane",i))
 	hand_row(hand,stride,H-hand-14 if spread else h,maxf(stride*3,W-2*((W-3*stride)*0.265+150)) if spread else -1.0)
 	var cy = (row+h+hand)/2
-	if dragging>=0:
+	if guided_turn():
+		lesson()
+	elif dragging>=0:
 		battle_hint(x,cy,span-30)
 	elif focus>=0:
 		var u = s.field[focus]
@@ -2545,7 +2809,8 @@ func battle():
 		var left = margin*0.53
 		var right = W-left
 		var mid = (H+hand)/2
-		hero_health(left,mid-52,1.3)
+		if teaching: hero_health(left,mid-42,1.08)
+		else: hero_health(left,mid-52,1.3)
 		mana_crystals(left,mid+64,minf(margin-32,270))
 		var bw = minf(328,margin-22)
 		if not game.previous.is_empty(): control_icon("undo",Vector2(right,mid-56),28)
@@ -2557,16 +2822,15 @@ func battle():
 		mana_crystals(x-w-(31 if undo else 0),foot,minf(224,w-(80 if undo else 20)))
 		if undo: control_icon("undo",Vector2(x-w*0.66,foot),24)
 		attack_button(x+w,foot,minf(w-20,235),68)
-	if s.get("guide",false):
-		lesson(Rect2(x-span/2+5,cy-26,span-10,52),span,top_h)
+	lesson_targets()
 
-func effect_tag(r,id):
+func effect_tag(r,id,interactive):
 	var tag = ability_tag(id)
 	var radius = 30 if phone else (23 if W>1100 else 18)
 	var c = r.end-Vector2.ONE*(radius+3)
 	if game.belongs(id,4,0): c.y = r.position.y+radius+3
 	var active = false
-	if not s.get("guide",false) and overlay=="":
+	if interactive and not s.get("guide",false) and overlay=="":
 		var touch = pivot+(c-pivot).rotated(hand_angle)
 		var area = Rect2(touch-Vector2.ONE*radius*1.32,Vector2.ONE*radius*2.64)
 		var key = "ability_%d_%d"%[id,clampi(int(c.x*3/W),0,2)]
@@ -2583,7 +2847,7 @@ const BATTLE_TIPS = {
 	"Урон":"Урон уменьшает здоровье цели. Чтобы победить, снизьте здоровье врага до нуля.",
 	"Яд":"Яд на враге добавляет урон к вашей атаке. Обычно после атаки часть яда исчезает.",
 	"Броня":"Защита уменьшает силу удара врага на указанное число.",
-	"Руна":"Руны пробуждают бога. Жертва зажигает одну руну. Бонусы меняются на 3, 4 и 8 рунах.",
+	"Руна":"Жертва зажигает одну руну. На 8 рунах нажмите на глаз для дара бога. Применяется раз за бой. Пробудить бога можно в финале.",
 	"Жертва":"Жертва убирает союзника с поля, даёт ману, ранит врага и зажигает руну. Доступна раз за ход.",
 	"Магия":"Заклинание срабатывает сразу и не занимает место на поле.",
 	"Гибель":"Гибель от удара врага. Добровольная жертва сюда не входит.",
@@ -2786,12 +3050,12 @@ func card_footer(id,x,y,atk,hp,fs,width):
 		label("Заклинание",x,y,fs-3,TEXT,width-27)
 	else: battle_values(Vector2(x,y),width-13,fs*1.06,atk,hp)
 
-func card_face(r,id,atk,hp,cost):
+func card_face(r,id,atk,hp,cost,interactive):
 	var pic = r.grow(-5)
 	var fs = 34 if phone else 22
 	pic.size.y -= fs*(2.92 if phone else 2.53)
 	beast(id,pic)
-	effect_tag(pic,id)
+	effect_tag(pic,id,interactive)
 	mana_jewel(r.position+Vector2.ONE*fs*1.19,fs*1.04,cost)
 	card_plaque(r,id,r.end.y-fs*(2.15 if phone else 1.94),fs*1.27)
 	card_footer(id,r.get_center().x,r.end.y-fs*0.76,atk,hp,fs,r.size.x)
@@ -2882,7 +3146,7 @@ func archive_art(r,id,foe):
 		for i in 12:
 			var p = c+Vector2.from_angle(clock*0.067+i*TAU/12)*d*0.43
 			star(p,d*0.024,MAGIC)
-	var ink = Color("100c11")
+	var ink = NIGHT
 	wash(Rect2(r.position.x,r.position.y+r.size.y*0.63,r.size.x,r.size.y*0.37+1),Color(ink,0),ink)
 
 func archive_health(x,y,w,fs,id):
@@ -2977,7 +3241,7 @@ func archive_step(t,center,w,fs,id,direction):
 	var over = enabled and hit(bounds,"detail",target)
 	var edge = (TEXT if over else GOLD) if enabled else Color("806e61")
 	var frame = cut(bounds.grow(-3),h*0.21)
-	stain(frame,Color("573825") if over else Color("2f2020" if enabled else "19151a"))
+	stain(frame,Color("354e6a") if over else (INK if enabled else NIGHT))
 	rim(frame,edge,1.4)
 	var offset = minf(fs*0.78,w*0.14)
 	var arrow = center+Vector2(direction*(w/2-offset),0)
@@ -3014,7 +3278,7 @@ func archive():
 	var tx = cx if tall_card else r.position.x+(w+side)/2
 	var tw = (w if tall_card else w-side)-fs*2.24
 	var border = cut(r,26)
-	stain(border,Color("100c11"))
+	stain(border,NIGHT)
 	archive_art(art,id,foe)
 	rim(border,LINE,2.4)
 	rim(cut(r.grow(-6),21),Color(GOLD,0.79),1.4)
@@ -3207,7 +3471,7 @@ func popup():
 		x = W-w/2
 		var base = H*0.15 if side else H-fs*20
 		var art = Rect2(-origin.x,-origin.y,W-w*0.87+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,base+origin.y+fs*2)
-		full_print(DOCTOR if chosen==4 else VOWS,chosen,3,art,side)
+		full_print(VOWS,chosen,3,art,side)
 		label("Тренировка" if practice else chapter_name(),x,base,fs*1.64,TEXT,w-58)
 		if s.region>=0: ink_lines(L.REGIONS[s.region][1]+" "+tide_line(),x,base+fs*1.95,w-42,fs*2.4,fs-2,GOLD)
 		elif s.tide>=0 or s.depth>0: ink_lines(tide_line(),x,base+fs*1.95,w-42,fs*2.3,fs-2,GOLD)
@@ -3293,7 +3557,7 @@ func open_gates():
 	var w = minf(W-40,1020)
 	var step = w/3
 	var panel = Rect2(x-w/2,y,w,h)
-	box(panel,Color("140c10df"),LINE,2)
+	box(panel,Color("0d1625df"),LINE,2)
 	label("Выберите хранителя ворот",x,y+h*0.063,fs*1.52,GOLD,w-60)
 	var boss_line = Rect2(x-w*0.36,y+h*0.092,w*0.72,h*0.081)
 	var over_boss = hit(boss_line,"foe",s.boss)
@@ -3340,53 +3604,213 @@ func gate():
 	btn("Бой с обучением",x-151,cy+242+rise*0.65,294,"learn",0,true,true,62)
 	btn("Без подсказок",x+155,cy+242+rise*0.65,268,"fight",0,false,true,62)
 
-func lesson(body, span, top_h):
-	var x = W/2
-	if s.turn>1:
-		awakening_guide(true)
-		return
+const MENTOR = preload("res://art/wolf.png")
+var lesson_since = 0.0
+# Explanations stay until the player advances or acts. Only the glow is timed.
+var lesson_note = ""
+var mentor_line = ""
+var mentor_at = 0.0
+
+func second_lesson():
+	return s.get("mentor",false) and s.stage==0 and s.turn==2
+
+func last_lesson():
+	return s.get("mentor",false) and s.stage==0 and s.turn==3
+
+func lesson_step():
 	var u = s.field[1]
-	var step = 0
-	if u:
-		step = 4 if u.up else (3 if focus==1 else 2)
-	elif pick==0: step = 1
-	var prompts = [
-		"Нажмите левую карту в руке. Число в ромбе — цена. Синие кристаллы — мана.",
-		"Враг ударит на 4 по центру. Нажмите среднее место, чтобы существо закрыло вас.",
-		"Теперь нажмите на призванное существо. Откроются его действия.",
-		"Потратьте 1@Мана на усиление. Союзник станет сильнее.",
-		"Нажмите на скрещённые мечи. Вы бьёте первыми. Число на кнопке показывает общий урон."
-	]
+	if u: return 4 if u.up else (3 if focus==1 else 2)
+	return 1 if pick==0 or dragging==0 else 0
+
+func guided_turn():
+	return s.get("guide",false) or second_lesson()
+
+# The narrator and the actions share the space between the lanes and the hand.
+func mentor_panel(words,actions=[]):
+	if words!=mentor_line:
+		mentor_line = words
+		mentor_at = clock
+	var reveal = smoothstep(0.0,0.2,clock-mentor_at)
+	var can_skip = guided_turn()
+	var undo = phone and can_skip and not game.previous.is_empty()
+	var w = W-(28 if phone else 50)
+	var h = (214 if can_skip else 120) if phone else 82
+	var y = lanes[0].end.y+5
+	var rect = Rect2((W-w)/2,y,w,h)
+	var side = (99 if can_skip else 83) if phone else 65
+	var c = Vector2(rect.position.x+side/2+12,y+h/2)
+	var left = c.x+side/2+12
+	var right = rect.end.x-12
+	var mid = y+h/2
+	var fs = 30 if phone else 22
+	var text_h = h-12
+	var text_y = mid
+	var title = "Ход %d / 3"%s.turn
+	box(rect,Color("101c2bf9"),LINE,2)
+	glow(c,side*0.81,BLUE,0.26)
+	draw_texture_rect(MENTOR,Rect2(c-Vector2.ONE*side/2,Vector2.ONE*side),false)
+	if phone:
+		var head = y+(34 if can_skip else 22)
+		label("Белый волк   ·   "+title,(left+right)/2-(100 if can_skip else 0),head,26,GOLD,right-left-(212 if can_skip else 0))
+		if can_skip: btn("Пропустить",right-96,head+3,192,"skip",0,false,true,58)
+		var lower = rect.end.y-10
+		if actions:
+			var end = right-(86 if undo else 0)
+			var stride = (end-left)/actions.size()
+			for i in actions.size():
+				var a = actions[i]
+				btn(a[0],left+stride*(i+0.5),lower-36,stride-6,a[1],a[2],a[1]!="inspect",true,72)
+			lower -= 72
+		if undo:
+			control_icon("undo",Vector2(right-37,rect.end.y-43),31)
+			if not actions: right -= 84
+		var text_top = head+(29 if can_skip else 17)
+		text_y = (text_top+lower)/2
+		text_h = lower-text_top
+	else:
+		var width = 142 if can_skip else 109
+		label(title,left+width/2,mid-(22 if can_skip else 0),19,GOLD,width)
+		if can_skip: btn("Пропустить",left+width/2,mid+14,width,"skip",0,false,true,43)
+		left += width+12
+		for i in range(actions.size()-1,-1,-1):
+			var a = actions[i]
+			var bw = minf(215 if a[1]!="inspect" else 134,w*0.21)
+			btn(a[0],right-bw/2,mid,bw,a[1],a[2],a[1]!="inspect",true,53)
+			right -= bw+8
+	ink_lines(words,(left+right)/2,text_y+(1-reveal)*3,right-left,text_h,fs,Color(TEXT,0.38+0.62*reveal))
+
+func lesson():
+	if second_lesson():
+		second_lesson_panel()
+		return
+	match lesson_step():
+		0: mentor_panel("Выбери карту «%s». Цена в ромбе — 2 маны."%game.card(1)[0])
+		1: mentor_panel("Враг бьёт в центр на 4. Поставь туда защитника.")
+		2: mentor_panel("Союзник примет удар. Коснись его, чтобы усилить.")
+		3:
+			var u = s.field[1]
+			mentor_panel("За 1 ману союзнику +%d к силе и +%d к жизни."%[game.boost_attack(),game.boost_life(u)],[["Усилить","boost",0]])
+		4: mentor_panel("Ты бьёшь первым. Нажми на мечи, чтобы нанести %d урона."%game.damage())
+
+func lesson_targets():
+	if second_lesson():
+		if impact_time>0:
+			buttons = buttons.filter(func(b): return b[1] in ["pause","help","book","lesson_next","skip"])
+		elif clock-lesson_since>=4.2 and lesson_note.is_empty() and dragging<0:
+			highlight_lesson_target()
+		return
+	if not s.get("guide",false): return
+	var step = lesson_step()
 	var target = ["card","lane","lane","boost","strike"][step]
 	var arg = [0,1,1,0,0][step]
 	var allowed = []
 	for b in buttons:
 		if b[1]==target and b[2]==arg:
 			allowed.append(b)
-			var pulse = 0.79+0.2*sin(clock*4.5)
-			rim(clasp(b[0]) if step>=3 else cut(b[0],17),Color(1,0.84,0.45,pulse),4)
-		elif b[1] in ["pause","help","book","awakening"]:
+			rim(clasp(b[0]) if step>=3 else cut(b[0],17),Color(GOLD,0.8+0.19*sin(clock*5)),4)
+		elif b[1] in ["skip","pause","help","book","awakening"] or (step==1 and b[1]=="card" and b[2]==0):
 			allowed.append(b)
-		else: draw_rect(b[0],Color("100e0b8d"))
+		elif b[1] in ["lane","card","strike"]:
+			draw_rect(b[0],Color("0b11195c"))
 	buttons = allowed
-	if step!=3:
-		box(body,INK,GOLD)
-		para(prompts[step],x,body.get_center().y,span-26,20,TEXT)
-	var y = 67+top_h/2
-	box(Rect2(x-span/2+4,67,span-8,top_h-3),INK,LINE)
-	var side = minf(top_h-16,186)
-	figure(0,12,Vector2(x-span/2+12+side/2,y),side)
-	var width = span-side-48
-	var center = x+side/2
-	var dy = top_h*0.24
-	label("Обучение  %d / 5"%(step+1),center-width/4,y-dy,23,GOLD,width/2)
-	btn("Пропустить",center+width/4,y-dy,185,"skip",0,false,true,46)
-	var hints = ["Внизу — ваша рука. Выше — три места для существ.","Без защиты весь урон придётся на вас.","Усиление действует, пока союзник жив.",prompts[3],"Даже если союзник погибнет, он примет удар целиком."]
-	if tall:
-		para(hints[step],center,y+dy*0.65,width,23)
-		label("Привратник   ·   %d@Жизнь / 21"%s.enemy,center,y+dy*1.52,20,RED,width)
-	else:
-		label(hints[step],center,y+dy,22,TEXT,width)
+
+
+func lesson_lane():
+	return s.hits.find(s.hits.max())
+
+func lesson_ready():
+	return s.magic and s.field[lesson_lane()]!=null
+
+func bookmark_lesson():
+	return lesson_note.is_empty() and lesson_ready() and not game.can_hold(s.hold) and pick<0 and focus<0 and dragging<0
+
+const CULT_LESSON = [
+	"Первый союзник, павший от удара, вернётся с 1 жизнью.",
+	"Твой культ усиливает жертвы. У ворот можно обойтись без них.",
+	"После ответа врага выжившие получат +1 к силе и жизни.",
+	"Куклы усиливают друг друга, когда встают рядом.",
+	"Каждый призыв добавляет 2 яда. При атаке яд ранит врага.",
+	"За каждый удар по союзнику враг сам теряет 2 жизни."
+]
+
+func lesson_allows(action,arg):
+	# A player may cast first or defend first.
+	if action not in ["lane","strike","boost","cast","hold","undo","card"]: return true
+	var problem = ""
+	var lane = lesson_lane()
+	if action=="lane" and pick>=0 and not Run.is_spell(s.hand[pick]) and not s.field[arg] and arg!=lane and not lesson_ready():
+		problem = "Ищи красное число над пустым кругом." if not s.field[lane] else "Ты уже под защитой. Попробуй заклинание."
+	elif action=="strike" and not s.field[lane]:
+		problem = "Удар пройдёт по тебе. Прикрой круг под красным числом."
+	elif action=="strike" and not s.magic:
+		problem = "Попробуй заклинание до атаки. Оно не занимает места на поле."
+	if problem:
+		lesson_note = problem
+		return false
+	lesson_since = clock
+	lesson_note = ""
+	return true
+
+func second_lesson_panel():
+	if not lesson_note.is_empty() and dragging<0:
+		mentor_panel(lesson_note,[["Дальше","lesson_next",0]])
+		return
+	var actions = []
+	var defending = s.field[lesson_lane()]!=null
+	var slot = dragging if dragging>=0 else pick
+	var words = "Перетащи защитника на круг под красным числом."
+	if slot>=0:
+		var id = s.hand[slot]
+		if dragging<0: actions.append(["История","inspect",id])
+		if game.card(id)[1]>s.mana:
+			words = "На эту карту не хватает маны."
+		elif Run.is_spell(id):
+			words = game.spell_summary(id)
+			if words.is_empty(): words = "Сейчас заклинание не даст эффекта."
+			elif dragging<0: actions.append(["Применить","cast",slot])
+			else: words = "Отпусти на поле. "+words
+		elif drag_lane>=0:
+			words = "Отпусти карту, чтобы призвать союзника."
+		elif not defending:
+			words = "Поставь защитника под красное число."
+		elif not s.magic:
+			words = "Защита на месте. Выбери фиолетовую карту."
+		else:
+			words = "Выбери свободный круг для призыва."
+	elif focus>=0:
+		var u = s.field[focus]
+		actions.append(["История","inspect",u.id])
+		if lesson_ready() and not u.up and s.mana>0:
+			words = "За 1 ману добавь %d к силе и %d к жизни."%[game.boost_attack(),game.boost_life(u)]
+			actions.append(["Усилить","boost",0])
+		else: words = game.card(u.id)[4]
+	elif defending and not s.magic:
+		words = "Сыграй фиолетовое заклинание. Оно не занимает места на поле."
+	elif lesson_ready():
+		if game.can_hold(s.hold):
+			words = "Карта вернётся в следующем ходу. Нажми на мечи."
+		elif bookmark_lesson() and s.hand.count(null)<s.hand.size():
+			words = "Закладка сохранит карту на ход. Нажми на мечи, когда будешь готов."
+		else:
+			words = "Отряд готов. Нажми на мечи для атаки."
+	mentor_panel(words,actions)
+
+func highlight_lesson_target():
+	var target = "lane"
+	var arg = lesson_lane()
+	if pick>=0 and Run.is_spell(s.hand[pick]):
+		target = "cast"
+		arg = pick
+	elif lesson_ready():
+		if pick>=0 or focus>=0: return
+		target = "strike"
+		arg = 0
+	elif s.field[arg]:
+		target = "card"
+		arg = s.hand.find_custom(func(id): return id!=null and Run.is_spell(id))
+	for b in buttons:
+		if b[1]==target and b[2]==arg:
+			rim(cut(b[0],16),Color(GOLD,0.62+0.35*sin(clock*4)),4)
 
 
 # Вертикальная раскладка. Ширина холста 720, кнопка 90 ≈ 49 dp на Mi 9.
@@ -3456,24 +3880,19 @@ func upgrade_stats(id,x,y,fs,width):
 
 func mobile_battle():
 	var after = game.forecast()
-	var guide = s.get("guide",false)
-	var ally = s.field[1]
-	var step = 0
-	if ally: step = 4 if ally.up else (3 if focus==1 else 2)
-	elif pick==0: step = 1
-	var lesson_now = guide and s.turn==1
+	var lesson_now = guided_turn()
 	var row = minf(406,300+(H-1080)*0.31)
 	var h = (H-row-380)/2
 	var cy = row+h+(94 if lesson_now else 73)
-	var hand = row+h+(242 if lesson_now else 200)
+	var hand = row+h+(252 if lesson_now else 200)
 	battlefield(98,row,h,702)
 	for i in 3:
 		var x = 126+i*234
 		var r = Rect2(x-111,row,222,h)
 		hit(r,"lane",i)
 		fighter(i,r,after)
-	hand_row(hand,234,h if lesson_now else h+42)
-	if not game.previous.is_empty(): control_icon("undo",Vector2(648,hand-44),31)
+	hand_row(hand,234,h-10 if lesson_now else h+42)
+	if not lesson_now and not game.previous.is_empty(): control_icon("undo",Vector2(648,hand-44),31)
 	if not lesson_now and (pick>=0 or focus>=0) and not (pick>=0 and Run.is_spell(s.hand[pick])):
 		var id = s.hand[pick] if pick>=0 else s.field[focus].id
 		var point = Vector2(360,hand-42)
@@ -3484,9 +3903,8 @@ func mobile_battle():
 		else:
 			for k in [-1,1]: trim(point.x+k*184,point.y,110)
 		seal_button("История",point,233,27,"inspect",id,4,GOLD)
-	elif lesson_now: trim(360,hand-45,326)
 	if lesson_now:
-		mobile_lesson(step,cy)
+		lesson()
 	elif dragging>=0:
 		battle_hint(360,cy,646)
 	elif focus>=0:
@@ -3502,46 +3920,8 @@ func mobile_battle():
 	mana_crystals(121,H-67,215)
 	hero_health(360,H-68,1.0)
 	attack_button(586,H-67,221,99)
-	if lesson_now:
-		var target = ["card","lane","lane","boost","strike"][step]
-		var index = [0,1,1,0,0][step]
-		var keep = []
-		for b in buttons:
-			if b[1]==target and b[2]==index:
-				keep.append(b)
-				rim(clasp(b[0]) if step>=3 else cut(b[0],17),Color(1,0.87,0.45,0.82+0.18*sin(clock*5)),5)
-			elif b[1]=="tip" and b[2].begins_with("term_"): keep.append(b)
-			elif b[1] in ["skip","pause","awakening"]: keep.append(b)
-			elif b[1]!="foe": draw_rect(b[0],Color("100c09a6"))
-		buttons = keep
-	elif guide:
-		awakening_guide(true)
+	lesson_targets()
 
-func mobile_lesson(step,cy):
-	var name_card = game.card(1)[0]
-	var hp = game.card(1)[3]
-	var prompt = [
-		"Нажмите карту «%s» слева. В синем ромбе цена — 2 маны."%name_card,
-		"Враг бьёт в центр на 4. Коснитесь светящегося круга в центре.",
-		"Союзник примет удар на себя. Нажмите на него, чтобы добавить жизни.",
-		"Усильте союзника за 1@Мана.",
-		"Теперь союзник выдержит удар. Нажмите на скрещённые мечи для атаки."
-	]
-	var body = Rect2(14,cy-85,692,173)
-	box(body,Color("33291e"),GOLD,2)
-	if step==3:
-		var u = s.field[1]
-		label("За 1@Мана · %d@Жизнь → %d · +2@Сила"%[u.hp,u.hp+game.boost_life(u)],360,cy-53,31)
-		btn("Усилить союзника",360,cy+23,606,"boost",0,true,true,91)
-	else:
-		para(prompt[step],360,cy,653,32,TEXT)
-	var height = minf(406,300+(H-1080)*0.31)-96-48
-	draw_rect(Rect2(0,96,720,height),INK)
-	figure(0,12,Vector2(79,96+height*0.5),142)
-	label("Шаг %d из 5"%(step+1),318,135,32,GOLD)
-	milestones(404,96+height*0.51,55,5,step+1,7)
-	btn("Пропустить",579,142,245,"skip",0,false,true,86)
-	label(["Меч — сила, сердце — жизнь","Пустое место — удар по вам","У союзника %d@Жизнь"%hp,"Бонус действует, пока союзник жив","Вы бьёте первыми"][step],435,96+height*0.76,29,TEXT,528)
 
 var gesture_kind = ""
 var gesture_start = Vector2.ZERO
@@ -3619,7 +3999,7 @@ func sacrifice():
 	caption(1,"Врагу %d@Урон"%game.offering_damage(),tx+w*0.22,y+fs*2.15,fs,RED,w*0.44)
 	var change = "Пробуждение · %d@Руна → %d"%[s.faith,mini(8,s.faith+1)]
 	if s.faith==3: change += " · Обе стороны бьют сильнее"
-	if s.faith==7: change += " · +1@Мана, врагу +1@Удар"
+	if s.faith==7: change += " · Дар бога, +1@Мана, врагу +1@Удар"
 	label(change,tx,y+fs*4,fs,GOLD,w-12)
 	var note = "Союзник покинет поле."
 	var life = mini(24,s.hp-cost+int(chosen==1)+2*int(game.has_relic(Run.Relic.BREAD)))
@@ -3664,7 +4044,7 @@ func legacy_panel():
 	var fs = 30 if phone else 22
 	var row = legacy_tab
 	var can_edit = not practice and s.phase=="road" and s.stage==0 and not game.pending()
-	box(Rect2(x-w/2,y,w,h),Color("160e11fc"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),Color("0d1625fc"),GOLD,2)
 	label("Наследие",x,y+h*0.057,fs*1.52,GOLD,w-60)
 	var summary = []
 	for i in 3:
@@ -3685,7 +4065,7 @@ func legacy_panel():
 		var pos = Vector2(rect.position.x+15+d*0.5,cy)
 		var face = Rect2(pos-Vector2.ONE*d/2,Vector2.ONE*d)
 		if row==0:
-			if i==0: tile(HERO,chosen,face,3)
+			if i==0: tile(VOWS,chosen,face,3)
 			else: tile(ALT_FOES if i==1 else SPIRITS,10,face,4)
 			rim(cut(face,4),color,1.7)
 		elif row==1: beast([0,5,3][i],face)
@@ -3722,7 +4102,7 @@ func workshop_card():
 	var x = W/2
 	var y = (H-h)/2
 	var d = minf(w*0.251,h*0.193)
-	box(Rect2(x-w/2,y,w,h),Color("170f11fc"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),Color("0d1625fc"),GOLD,2)
 	beast(id,Rect2(x-w*0.45,y+h*0.123-d*0.5,d,d))
 	var tx = x+d*0.53
 	label(card[0],tx,y+h*0.076,fs*1.41,GOLD,w-d-85)
@@ -3764,7 +4144,7 @@ func deck_grid():
 	var foot = fs*3.52
 	var cw = (w-24)/cols
 	var ch = (h-head-foot)/rows
-	box(Rect2(x-w/2,y,w,h),Color("160e11fc"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),Color("0d1625fc"),GOLD,2)
 	var editing = overlay=="workshop"
 	var title = "Мастерская" if editing else ("Стартовая колода" if menu else "Ваша колода")
 	label(title+"  ·  %d"%cards.size(),x,y+fs*1.02,fs*1.32,GOLD,w-32)
@@ -3818,7 +4198,7 @@ func prepare_pack():
 	var y = (H-h)/2
 	var fs = 30 if phone else 21
 	var hue = Color(L.CULTS[chosen][2])
-	box(Rect2(x-w/2,y,w,h),Color("140e12"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	caption(chosen+8,"Колода · 12 карт",x,y+h*0.058,fs*1.35,GOLD,w-72)
 	var hint = "Выберите лишнюю копию · удерживайте для осмотра" if give_card<0 else "Чем заменить карту «%s»?"%game.card(give_card)[0]
 	label(hint,x,y+h*0.126,fs,TEXT,w-58)
@@ -3923,7 +4303,7 @@ func effect_badges(id,x,y,w,fs,compact=false):
 		var r = Rect2(cx-gap*0.473,y-fs*0.7,gap*0.946,fs*1.4)
 		var lit = tip_target("relic_%d_%d"%[id,i],r.grow(2),BATTLE_TIPS[kind],true)
 		var path = cut(r,fs*0.29)
-		stain(path,Color("110e12"))
+		stain(path,NIGHT)
 		draw_colored_polygon(path,Color(col,0.24 if lit else 0.08))
 		rim(path,TEXT if lit else Color(col,0.61),1.25)
 		stat_icon(kind,Vector2(r.position.x+fs*0.84,y),fs*0.54,col)
@@ -3949,7 +4329,7 @@ func relic_draft():
 	var head = "Награда элиты" if s.has("bounty") else "Выберите артефакт"
 	var tip = "Выберите один · собирайте пары для бонуса"
 	if full: tip = "В запас · активируйте на карте"
-	stain(clasp(Rect2(x-w*0.471,y+h*0.009,w*0.942,h*0.151)),Color("150a0bf2"))
+	stain(clasp(Rect2(x-w*0.471,y+h*0.009,w*0.942,h*0.151)),Color("0d1625f2"))
 	label(head,x,y+h*0.06,fs*1.54,GOLD,w-170)
 	label(tip,x,y+h*0.122,fs-1,TEXT,w-76)
 	var n = s.draft.size()
@@ -3967,7 +4347,7 @@ func relic_draft():
 		var lit = hit(r,"relic",id)
 		var edge = GOLD if paired or lit else ink.lerp(LINE,0.4)
 		var shape = cut(r,fs*0.96)
-		stain(shape,Color("140e14f7"))
+		stain(shape,Color("0d1625f7"))
 		draw_colored_polygon(shape,Color(ink,0.16 if lit else 0.045))
 		rim(shape,edge,2.7 if paired or lit else 1.65)
 		rim(cut(r.grow(-6),fs*0.81),Color(edge,0.45),1.3)
@@ -4012,7 +4392,7 @@ func reliquary(draft):
 	var y = (H-h)/2
 	var fs = 30 if phone else 22
 	var panel = Rect2(x-w/2,y,w,h)
-	box(panel,Color("140b0be9"),LINE,2)
+	box(panel,Color("0d1625e9"),LINE,2)
 	var edit = s.depth>0 and s.phase=="road" and not game.pending() and s.relics.size()>Run.ACTIVE_LIMIT
 	var title = "Ваши артефакты"
 	var tip = "Страница %d из %d"%[bag_page+1,pages]
@@ -4188,7 +4568,7 @@ func album_detail(r,goals,fs,wide):
 		text_area.position.x += area.size.x-4
 		text_area.size.x = r.end.x-text_area.position.x
 	if feats: album_art(area,selected_feat,true)
-	else: print_cell(DOCTOR if chosen==4 else VOWS,chosen,3,area)
+	else: print_cell(VOWS,chosen,3,area)
 	var fade = area
 	if wide: fade.position.y += area.size.y*0.61; fade.size.y *= 0.39
 	else: fade.position.x += area.size.x*0.69; fade.size.x *= 0.31
@@ -4212,7 +4592,7 @@ func album_detail(r,goals,fs,wide):
 			var note_w = area.size.x*(0.86 if wide else 0.96)
 			var note_x = area.get_center().x
 			var note_y = area.end.y-fs*0.89
-			box(Rect2(note_x-note_w/2,note_y-fs*0.69,note_w,fs*1.38),Color("130e12e8"),LINE)
+			box(Rect2(note_x-note_w/2,note_y-fs*0.69,note_w,fs*1.38),Color("0d1625e8"),LINE)
 			label("Выбор у ворот",note_x,note_y,fs*0.87,GOLD,note_w-10)
 		var state = "Пройдено" if unlocked else "Испытание"
 		if not menu and not unlocked:
@@ -4240,7 +4620,7 @@ func album(feats):
 	var gap = 12 if phone else 9
 	var head = fs*2.7
 	var foot = fs*3.3
-	box(Rect2(x-w/2,y,w,h),Color("130e12"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	var title = "Достижения" if feats else "Летопись · Финалы"
 	caption(14 if feats else 0,title+"  ·  %d / %d"%[count,8 if feats else 9],x,y+head*0.56,fs*1.48,GOLD,width-24)
 	var line = y+head+fs*0.86
@@ -4299,7 +4679,7 @@ func journal():
 	var fs = 30 if phone else 22
 	var data = game.s
 	var found = data.get("finales",[])
-	box(Rect2(x-w/2,y,w,h),Color("150d12"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	if journal_page==8:
 		print_cell(OMENS,5,3,Rect2(x-w*0.39,y+h*0.04,w*0.78,h*0.34))
 		var won = data.get("victory",false)
@@ -4348,7 +4728,7 @@ func records():
 	var y = (H-h)/2
 	var fs = 30 if phone else 22
 	var p = game.s.get("profile",Run.PROFILE)
-	box(Rect2(x-w/2,y,w,h),Color("150d12"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	var legends = gallery_page==6
 	var name_text = "Легенды" if legends else L.CULTS[gallery_page][0]
 	label("Коллекция · %d / %d"%[p.cards.size(),Run.LEGEND+L.LEGENDS.size()-Run.CARD_COUNT],x,y+h*0.064,fs*1.38,GOLD,w-40)
@@ -4435,7 +4815,7 @@ func beyond():
 	var fs = 30 if phone else 22
 	var secret = game.can_challenge()
 	var won = Run.NAME_EATER in s.history
-	box(Rect2(x-w/2,y,w,h),Color("140c10fa"),GOLD,2)
+	box(Rect2(x-w/2,y,w,h),Color("0d1625fa"),GOLD,2)
 	caption(14,"За последней страницей",x,y+h*0.076,fs*1.41,GOLD,w-60)
 	label("Финал сохранён  ·  Здоровье восстановится",x,y+h*0.154,fs-1,GREEN,w-62)
 	rule(x,y+h*0.2,w*0.74)
@@ -4464,7 +4844,7 @@ func curse_panel():
 	var h = minf(H-48,1080 if phone else 690)
 	var y = (H-h)/2
 	var fs = 30 if phone else 22
-	box(Rect2(x-w/2,y,w,h),Color("190d15fc"),Color("c48672"),2)
+	box(Rect2(x-w/2,y,w,h),Color("0d1625fc"),Color("c48672"),2)
 	caption(6,"Цена проклятия" if offer else "Проклятия",x,y+h*0.083,fs*1.53,GOLD,w-76)
 	ink_lines("Заменяет награду встречи. Действует до конца пути, в том числе в Бездне." if offer else "Действуют до конца пути",x,y+h*0.187,w-74,h*0.119,fs-1,MUTED)
 	var ids = [s.pact] if offer else s.curses

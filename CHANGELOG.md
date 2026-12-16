@@ -6,6 +6,13 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.25.0] - 2026-12-16
+
+- **Six divine powers.** Light eight runes to unlock your god's power once per battle. Preview its effect before using it. The Necromancer can bring back a fallen ally, while the Fallen Angel can heal and soften incoming blows. You still decide the god's fate at the end of the run.
+- **Tutorial.** Practise a sacrifice, see how runes affect both sides and preview the eighth rune. The revised lessons give you more time to read each step.
+- **Card animations.** Follow cards as you draw, play and discard them. A card held for the next turn returns alongside the new hand.
+- **Cut-paper artwork.** New illustrations for the cults, guardians, cards and locations, a wolf icon and separate opening screens for portrait and landscape.
+
 ## [0.24.1] - 2026-12-14
 
 - The end of a run tells its story first. Whatever just opened in Legacy (a hero, a deck or a mode) now sits on its own gold plate under the story, one per line, instead of trailing at the end of the paragraph.

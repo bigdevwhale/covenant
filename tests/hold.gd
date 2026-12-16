@@ -41,6 +41,16 @@ func _initialize():
 	r.strike()
 	assert(s.hand.size()==3)
 
+	# A spell that arrives as the fourth card can be cast.
+	r = battle(2)
+	s = r.s
+	var spell = range(Run.CARD_COUNT).filter(func(id): return Run.is_spell(id) and not r.spell_summary(id).is_empty())
+	s.hand = [s.hand[0],s.hand[1],s.hand[2],spell[0]]
+	s.held = true
+	s.mana = 99
+	assert(r.cast(3) and s.mana<99)
+	assert(not r.cast(4) and not r.cast(-1))
+
 	# Saves keep the mark and the four-card hand.
 	r.hold_card(1)
 	r.strike()

@@ -28,7 +28,7 @@ The game is in Russian. No ads, no purchases, no internet.
 
 - **Three places, two blows.** Each turn the guardian marks which places it will strike. Summon creatures to take the blows, boost them, then attack together: you always strike first.
 - **Hold a card.** Tap the bookmark on a card to keep it for the next turn, where it arrives as a fourth card.
-- **Sacrifice and awakening.** Give up a creature for mana and damage, and light a rune. Eight runes wake the god, and both sides grow stronger on the way.
+- **Sacrifice and awakening.** Give up a creature for mana and damage, and light a rune. Runes strengthen both sides. Eight runes unlock your god's power once per battle. At the end of the run you decide whether to wake the god.
 - **Six cults.** Necromancer, Demonologist, Druid, Puppeteer, Plague Doctor and Fallen Angel, each with six creatures, two spells, a secret spell and a gift of its own.
 - **The road.** Three forks with elite foes, a spellcaster's shop and workshop, encounters with a price, 30 relics in 15 pairs, gifts and two forms of evolution for your cards.
 - **After the end.** Eight endings, a secret sixth fight, the endless Abyss with its own rules and bosses, and the God of Six Seals once every cult's trial is done.
@@ -42,6 +42,8 @@ Godot 4.5.1 (GL Compatibility). Open `project.godot` in the editor, or run the c
 ```
 godot --headless --path . -s tests/rules.gd --quit-after 2      # battle rules
 godot --headless --path . -s tests/hold.gd                      # holding a card
+godot --headless --path . -s tests/god_powers.gd                # six divine powers
+godot --headless --path . -s tests/power_balance.gd -- 100      # paired runs with and without powers
 godot --headless --path . -s tests/sim.gd                       # balance bot, 1800 runs
 godot --path . --resolution 432x936 -s tests/ui_audit.gd        # screenshots to build/ux
 godot --headless --path . --export-debug Android build/covenant.apk

@@ -18,14 +18,14 @@ void fragment() {
 	vec2 q = p*vec2(4.,6.);
 	float fog = texture(TEXTURE,cloud_uv(q)).r*0.55+texture(TEXTURE,cloud_uv(q*2.7)).r*0.3+texture(TEXTURE,cloud_uv(q*6.6)).r*0.15;
 	float mist = smoothstep(0.69,0.96,fog);
-	vec3 dye = mix(vec3(0.052,0.035,0.055),tint.rgb*vec3(0.208,0.176,0.154),mist);
+	vec3 dye = mix(vec3(0.067,0.108,0.171),vec3(0.17,0.24,0.33),mist);
 	float fire = exp(-length(vec2(p.x,p.y+0.34))*2.35);
-	dye += tint.rgb*vec3(0.28,0.154,0.106)*fire*ember;
+	dye += tint.rgb*vec3(0.14,0.19,0.25)*fire*ember;
 	float ridge = uv.y + 0.39*abs(uv.x-0.5)+0.4*(fog-0.82);
-	dye *= 1.0-0.22*smoothstep(0.72,0.73,ridge)-0.25*smoothstep(0.87,0.88,ridge);
+	dye *= 1.0-0.19*smoothstep(0.72,0.723,ridge)-0.21*smoothstep(0.87,0.873,ridge);
 	vec2 edge = min(uv,1.0-uv);
 	float v = smoothstep(0.,0.21,min(edge.x,edge.y));
 	dye *= (0.50+0.50*v);
-	dye += (grain-0.82)*0.17;
+	dye += (grain-0.82)*0.22;
 	COLOR = vec4(dye,1.0);
 }

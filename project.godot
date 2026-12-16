@@ -1,9 +1,11 @@
 config_version=5
 [application]
 config/name="Covenant"
-config/icon="res://art/icon.svg"
+config/icon="res://art/wolf.png"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.051,0.086,0.145,1)
 config/name_localized={"ru":"Завет"}
-run/main_scene="res://main.tscn"
+run/main_scene="res://splash.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.5", "GL Compatibility")
 [display]
@@ -20,4 +22,4 @@ gdscript/warnings/inference_on_variant=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.03,0.03,0.04,1)
+environment/defaults/default_clear_color=Color(0.051,0.086,0.145,1)

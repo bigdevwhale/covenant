@@ -1,11 +1,13 @@
 extends Control
 
-const GOLD = Color("f4ce89")
-const LINE = Color("ac8050")
-const INK = Color("211719")
-const SEAL = Color("a42116")
-const TEXT = Color("fff3dc")
-const MUTED = Color("cdc4b9")
+const GOLD = Color("f1e2c9")
+const LINE = Color("92a6bd")
+const INK = Color("162338")
+const SEAL = Color("ae3936")
+const TEXT = Color("fff7eb")
+const MUTED = Color("c2ceda")
+const STOCK = Color("eee5d7")
+const NIGHT = Color("0d1625")
 const RED = Color("e09a87")
 const BLUE = Color("a3c6d6")
 const GREEN = Color("b0c1a0")
@@ -29,6 +31,7 @@ func cut(r, d):
 func box(r, fill=INK, edge=LINE, weight=1):
 	var d = minf(18,minf(r.size.x,r.size.y)*0.16)
 	var path = cut(r,d)
+	stain(cut(Rect2(r.position+Vector2(1,3),r.size),d),Color("050a1399"))
 	stain(path,fill)
 	rim(path,edge,weight)
 	if r.size.y>190 and r.size.x>270:
@@ -75,42 +78,27 @@ func clasp(r):
 
 func gild(r,primary,enabled,over,space):
 	var hot = primary and enabled
-	var base = Color("c32d1d") if hot else Color("261c20")
+	var base = SEAL if hot else INK
 	var ink = GOLD if hot else LINE
 	if over:
 		base = base.lightened(0.13)
 		ink = TEXT
 	elif not enabled:
-		base = Color("191519")
-		ink = Color("665345")
+		base = NIGHT
+		ink = Color("50627a")
 	var path = clasp(r.grow(-2))
 	var depth = minf(6,r.size.y*0.07)
-	stain(clasp(Rect2(r.position+Vector2(0,depth),r.size).grow(-2)),Color("070407"))
+	stain(clasp(Rect2(r.position+Vector2(1,depth),r.size).grow(-2)),Color("050b16"))
+	stain(clasp(Rect2(r.position+Vector2(0,depth*0.52),r.size).grow(-2)),base.darkened(0.47))
 	stain(path,base)
-	var tones = PackedColorArray()
-	for v in path:
-		var t = (v.y-r.position.y)/r.size.y
-		tones.append(Color("ffb95929" if enabled else "ffb95908").lerp(Color("25000ba0"),t))
-	draw_polygon(path,tones)
 	rim(path,ink,1.8 if hot or over else 1.15)
-	if r.size.x<100: return
-	rim(clasp(r.grow(-depth-1)),Color(ink,0.58),1)
-	if space<1.6: return
+	if r.size.x<100 or space<1.6: return
 	var c = r.get_center()
 	for k in [-1,1]:
 		var p = c+Vector2(k*(r.size.x*0.5-r.size.y*0.51),0)
 		var rad = r.size.y*0.137
-		if hot:
-			draw_circle(p,rad*1.12,Color("611216"))
-			draw_arc(p,rad*1.12,0,TAU,24,ink,1,true)
-			star(p,rad*1.55,ink)
-		else:
-			gem(p.x,p.y,rad,ink)
-			gem(p.x,p.y,rad*0.55,base)
-		if space>2.65:
-			for dy in [-1,1]:
-				var q = p+Vector2(-k*rad,0)
-				draw_polyline(PackedVector2Array([q,q+Vector2(-k*rad*1.3,dy*rad*1.45),q+Vector2(-k*rad*3.6,dy*rad*1.45)]),ink,1,true)
+		gem(p.x,p.y+2,rad,NIGHT)
+		gem(p.x,p.y,rad,ink)
 
 func arch(r,roundness):
 	var a = r.position
@@ -168,7 +156,7 @@ func sigil(c,r,col):
 		else: draw_line(c+r*0.72*u,c+r*u,col,1,true)
 
 func binding(bounds,calm):
-	var ink = Color("c48e52ab") if calm else Color("ad805449")
+	var ink = Color(LINE,0.48 if calm else 0.18)
 	for d in [5,10]:
 		rim(cut(Rect2(Vector2.ZERO,bounds).grow(-d),32-d),ink,1)
 	if not calm: return
@@ -322,7 +310,7 @@ func badge(id,c,r):
 	var pts = oval(c,r,r)
 	var uv = PackedVector2Array()
 	for v in pts:
-		uv.append((Vector2(id%4,id/4)+Vector2(0.5,0.5)+(v-c)*0.54/r)/4.0)
+		uv.append((Vector2(id%4,id/4)+Vector2(0.5,0.5)+(v-c)*0.49/r)/4.0)
 	draw_circle(c,r+2,Color("100a09"))
 	draw_colored_polygon(pts,Color.WHITE,uv,EMBLEMS)
 	rim(pts,LINE,1.3)

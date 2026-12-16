@@ -203,6 +203,8 @@ func go():
 	assert(m.s==before)
 	await touch("strike")
 	assert(m.s.turn==2)
+	# Finish dealing before replacing the entire hand for the lethal spell.
+	while not m.card_motion.arrivals.is_empty(): await process_frame
 	m.impact_time = 0
 	m.attack_from.clear()
 	m.s.enemy = 1

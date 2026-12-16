@@ -324,6 +324,8 @@ func restore(path=SAVE):
 			if finale not in data.finales: data.finales.append(finale)
 		if data.phase=="battle":
 			data.merge({"frost":-1,"casts":0,"magic":false,"deaths":0})
+			# Old saves may be waiting at the retired rune popup with a random hand.
+			if data.get("guide",false) and data.turn>1: data.guide = false
 		data.merge({"legacy":[0,0,0], "other_tide":-1, "second_phase":false})
 		data.merge({"victory":false,"signs":{},"region":-1})
 		if data.has("event") and not data.has("sign"): data.sign = data.event[1]%L.SIGNS.size()
@@ -358,6 +360,8 @@ func fight(id):
 	if s.phase != "road" or pending() or not id in paths():
 		return
 	previous = {}
+	s.erase("god_used")
+	s.erase("last_fallen")
 	s.merge({"foe":id, "phase":"battle","enemy":foe_life(id),"turn":1,
 		"field":[null,null,null], "deck":[], "raised":false,"fallen":0, "offerings":0,
 		"poison":2 if has_relic(Relic.TOOTH) else 0, "first":true,
@@ -373,11 +377,25 @@ func fight(id):
 		s.mana += 1
 		s.erase("blessing")
 	if id==0 and s.get("guide",false):
-		s.hand = [1,0,2]
+		s.hand = [1,0 if pack().count(0)>1 else 3,2]
 		var left = pack().duplicate()
 		for id_in_hand in s.hand: left.erase(id_in_hand)
 		s.deck = shuffled_deck(left)
 		s.hits = [0,4,0]
+
+# Reserve two different cheap defenders and a spell from the actual deck.
+# Do this on the first strike so skipping the lesson preserves normal draws.
+func prepare_second_lesson():
+	s.guide = false
+	var next = [0,4,6 if 6 in s.deck else 7]
+	for id in next:
+		if id not in s.deck: return
+	var left = s.deck.duplicate()
+	for id in next: left.erase(id)
+	s.deck = shuffled_deck(left)
+	next.shuffle()
+	s.deck.append_array(next)
+	s.mentor = true
 
 # One spell in the first two hands, one in the last two. Tutorial hand is fixed.
 func shuffled_deck(cards,prefix=0):
@@ -749,7 +767,7 @@ func spell_summary(id):
 	return "  ·  ".join(parts)
 
 func cast(index):
-	if s.phase!="battle" or index not in [0,1,2]: return false
+	if s.phase!="battle" or index<0 or index>=s.hand.size() or s.hand[index]==null: return false
 	var id = s.hand[index]
 	if not is_spell(id) or card(id)[1]>s.mana: return false
 	var result = spell_summary(id)
@@ -814,6 +832,83 @@ func offering_mana(id):
 func offering_damage():
 	return 2+8*int(s.tide==Tide.RAIN)+3*int(s.faith>=3)+4*int(s.hero==1)+3*int(has_relic(Relic.BLOOD))+5*int(bonded(Relic.BLOOD))
 
+# Preview and activation use the same numbers. An unavailable gift costs nothing.
+func god_power():
+	var p = {"reason":"","result":"","damage":0,"heal":0,"poison":0,"lane":-1,
+		"attack":[0,0,0],"life":[0,0,0],"ward":[0,0,0]}
+	if s.get("phase","")!="battle" or s.faith<8:
+		p.reason = "Дар доступен в бою с 8 рунами."
+	elif s.get("god_used",false):
+		p.reason = "Дар уже использован. Он вернётся в следующем бою."
+	if p.reason: return p
+	match s.hero:
+		0:
+			if not s.has("last_fallen"):
+				p.reason = "Пока нет павших. Жертва тоже считается."
+				return p
+			for i in 3:
+				if not s.field[i] and (p.lane<0 or unguarded(i)>unguarded(p.lane)):
+					p.lane = i
+			if p.lane<0:
+				p.reason = "Освободите одно место для павшего."
+			else:
+				p.result = "%s · место %s · 6 здоровья"%[card(s.last_fallen.id)[0],["I","II","III"][p.lane]]
+		1:
+			p.damage = 6+2*mini(3,s.offerings)
+			p.result = "Врагу %d урона"%p.damage
+		2:
+			var count = 0
+			for i in 3:
+				if s.field[i]:
+					p.attack[i] = 2
+					p.life[i] = 4
+					count += 1
+			if count==0: p.reason = "Сначала призовите союзника."
+			else: p.result = "Союзников на поле · %d. Каждому +2 / +4"%count
+		3:
+			for i in 2:
+				if s.field[i] and s.field[i+1]:
+					p.attack[i] += 1
+					p.attack[i+1] += 1
+					p.damage += 4
+			if not p.damage: p.reason = "Поставьте двух союзников рядом."
+			else: p.result = "Врагу %d урона · отряду +%d к силе"%[p.damage,p.damage/2]
+		4:
+			p.poison = 3
+			p.damage = mini(8,s.poison+p.poison)
+			p.result = "Врагу %d урона · яд %d → %d"%[p.damage,s.poison,s.poison+p.poison]
+		5:
+			p.heal = clampi(MAX_HP-s.hp,0,5)
+			for i in 3: p.ward[i] = mini(5,s.hits[i])
+			if not p.heal and p.ward.max()==0:
+				p.reason = "Здоровье полное, ударов нет. Сохраните дар."
+			else:
+				p.result = "Вам +%d здоровья · удары %d / %d / %d"%[p.heal,s.hits[0]-p.ward[0],s.hits[1]-p.ward[1],s.hits[2]-p.ward[2]]
+	return p
+
+func invoke_god():
+	var p = god_power()
+	if p.reason: return {}
+	remember()
+	s.god_used = true
+	if p.lane>=0:
+		var u = s.last_fallen.duplicate()
+		u.hp = 6
+		u.revived = true
+		s.field[p.lane] = u
+		s.erase("last_fallen")
+	for i in 3:
+		if s.field[i]:
+			s.field[i].atk += p.attack[i]
+			s.field[i].hp += p.life[i]
+		s.hits[i] -= p.ward[i]
+	s.hp += p.heal
+	s.poison += p.poison
+	s.enemy -= p.damage
+	s.message = p.result
+	check()
+	return p
+
 func offer(i):
 	var u = s.field[i]
 	if s.phase != "battle" or not u or s.ritual or s.hp<=blood_cost():
@@ -827,6 +922,7 @@ func offer(i):
 			if s.hits[lane]>0: s.hits[lane] += 2
 	if has_relic(Relic.VEIL): s.hits[i] = 0
 	if s.frost==i and s.foe!=NAME_EATER: s.frost = -1
+	if s.hero==0: s.last_fallen = u.duplicate()
 	s.field[i] = null
 	s.mana += offering_mana(u.id)
 	if has_relic(Relic.BREAD): heal(2)
@@ -960,6 +1056,7 @@ func strike(preview=false):
 					s.raised = true
 					if has_relic(Relic.EARTH): u.hp += 1
 					continue
+				s.last_fallen = u.duplicate()
 			s.field[i] = null
 		else:
 			if has_relic(Relic.EARTH): u.hp += 1
@@ -971,12 +1068,18 @@ func strike(preview=false):
 	if check(): return
 	if s.foe==Foe.SUN_PRIEST and not s.ritual and not s.magic: s.enemy = mini(foe_life(Foe.SUN_PRIEST),s.enemy+5)
 	s.message = "Удар на %d   ·   Потеря здоровья: %d" % [dealt,lost]
+	var teaching = s.get("guide",false) and s.turn==1 and s.foe==Foe.GATEKEEPER
+	if teaching: prepare_second_lesson()
 	s.turn += 1
 	var kept = s.hand[s.hold] if can_hold(s.get("hold",-1)) else null
 	deal(mini(2,s.mana) if has_relic(Relic.HOURGLASS) else 0,kept)
+	if teaching and s.get("mentor",false):
+		# The first defender covers the centre. Leave a new lane to read.
+		s.hits = [4,0,0] if randi()%2==0 else [0,0,4]
 
 func check():
 	if s.phase!="battle": return true
+	if s.stage>=1 and (s.hp<=0 or s.enemy<=0): s.erase("mentor")
 	if s.hp<=0:
 		s.profile.losses += 1
 		s.phase = "lost"

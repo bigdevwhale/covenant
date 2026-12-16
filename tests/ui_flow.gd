@@ -55,6 +55,12 @@ func go():
 	await tap("page")
 	await tap("continue")
 	assert(m.chosen==0 and not m.menu and m.s==saved)
+	# A hold mark is saved at once, so quitting right after it keeps the mark.
+	if m.s.phase!="battle": m.activate("fight",0)
+	assert(m.s.phase=="battle" and m.game.can_hold(1))
+	m.activate("hold",1)
+	var reloaded = load("res://run.gd").new()
+	assert(reloaded.restore(m.save_path) and reloaded.s.hold==1)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.save_path))
-	print("PASS: empty profile, 6 trials, 11 chapters, pause and save protection")
+	print("PASS: empty profile, 6 trials, 11 chapters, pause and save protection, hold autosave")
 	quit()
