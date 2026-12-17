@@ -361,7 +361,9 @@ func fight(id):
 		return
 	previous = {}
 	s.erase("god_used")
+	s.erase("god_turn")
 	s.erase("last_fallen")
+	s.used_signs = []
 	s.merge({"foe":id, "phase":"battle","enemy":foe_life(id),"turn":1,
 		"field":[null,null,null], "deck":[], "raised":false,"fallen":0, "offerings":0,
 		"poison":2 if has_relic(Relic.TOOTH) else 0, "first":true,
@@ -371,6 +373,7 @@ func fight(id):
 		s.erase("shortcut")
 	s.other_tide = -1
 	deal()
+	if s.get("epilogue","") in ["free","sealed"]: s.mana += 2
 	s.mana += s.get("advance",0)+int(s.legacy[1]!=0 and id not in GATES)
 	s.erase("advance")
 	if s.get("blessing",false):
@@ -544,6 +547,10 @@ func deal(carry=0,kept=null):
 	s.hits = [0,0,0]
 	for i in count:
 		s.hits[lanes[i]] = dmg
+	# Keep the telegraphed lane fixed even when a spell cancels its hit.
+	s.breach = -1
+	if (s.foe==Foe.EXECUTIONER and count==1) or (s.foe in BOSSES and s.turn%2==0):
+		s.breach = lanes[0]
 
 func stats(id):
 	var level = s.levels[id]
@@ -577,8 +584,11 @@ func exposed_damage():
 		return maxi(0,s.hp-preview.s.hp)
 	var lost = drain()
 	for i in 3:
-		if not s.field[i]: lost += unguarded(i)
+		lost += hero_hit(i)
 	return lost
+
+func sign_ready(id):
+	return id in s.signs and id not in s.get("used_signs",[])
 
 func summon(index, lane):
 	if s.phase!="battle" or s.field[lane] != null or s.hand[index]==null:
@@ -601,10 +611,13 @@ func summon(index, lane):
 				near.append(s.field[i])
 	s.field[lane] = u
 	s.summons = s.get("summons",0)+1
-	match s.signs.get(id,-1):
-		0: heal(2)
-		1: s.enemy -= 5
-		2: s.mana += 1
+	if sign_ready(id):
+		if not s.has("used_signs"): s.used_signs = []
+		s.used_signs.append(id)
+		match s.signs[id]:
+			0: heal(2)
+			1: s.enemy -= 5
+			2: s.mana += 1
 	if s.tide==Tide.SNAKES: s.poison += 2
 	if lane!=1 and has_relic(Relic.BONES): u.hp += 2+4*int(bonded(Relic.BONES))
 	if lane==1 and has_relic(Relic.THREAD):
@@ -833,13 +846,22 @@ func offering_damage():
 	return 2+8*int(s.tide==Tide.RAIN)+3*int(s.faith>=3)+4*int(s.hero==1)+3*int(has_relic(Relic.BLOOD))+5*int(bonded(Relic.BLOOD))
 
 # Preview and activation use the same numbers. An unavailable gift costs nothing.
+func god_limit():
+	return 2 if s.get("epilogue","")=="awake" else 1
+
+func god_left():
+	# Pre-awakening saves used a boolean for the single charge.
+	return god_limit()-int(s.get("god_used",0))
+
 func god_power():
 	var p = {"reason":"","result":"","damage":0,"heal":0,"poison":0,"lane":-1,
 		"attack":[0,0,0],"life":[0,0,0],"ward":[0,0,0]}
 	if s.get("phase","")!="battle" or s.faith<8:
 		p.reason = "Дар доступен в бою с 8 рунами."
-	elif s.get("god_used",false):
+	elif god_left()<=0:
 		p.reason = "Дар уже использован. Он вернётся в следующем бою."
+	elif s.get("god_turn",0)==s.turn:
+		p.reason = "Второй дар можно применить со следующего хода."
 	if p.reason: return p
 	match s.hero:
 		0:
@@ -890,7 +912,8 @@ func invoke_god():
 	var p = god_power()
 	if p.reason: return {}
 	remember()
-	s.god_used = true
+	s.god_used = int(s.get("god_used",0))+1
+	s.god_turn = s.turn
 	if p.lane>=0:
 		var u = s.last_fallen.duplicate()
 		u.hp = 6
@@ -999,6 +1022,11 @@ func incoming(i):
 	if not u: return unguarded(i)
 	return maxi(0,s.hits[i]-2*int(belongs(u.id,2,2))-3*int(form_of(u.id)==Form.GUARDIAN))
 
+func hero_hit(i):
+	if not s.field[i]: return unguarded(i)
+	if s.get("breach",-1)!=i or s.field[i].up: return 0
+	return clampi(incoming(i)-s.field[i].hp,0,3)
+
 func strike(preview=false):
 	if s.phase != "battle": return
 	previous = {}
@@ -1019,9 +1047,8 @@ func strike(preview=false):
 	for i in 3:
 		var hit = s.hits[i]
 		var u = s.field[i]
-		if not u:
-			lost += unguarded(i)
-			continue
+		lost += hero_hit(i)
+		if not u: continue
 		if hit:
 			hit = incoming(i)
 			if has_relic(Relic.THORN): s.enemy -= 1+2*int(bonded(Relic.THORN))
@@ -1112,7 +1139,7 @@ func check():
 			if s.foe==Foe.MUTE_CHOIR: awaken(2)
 			if s.foe==Foe.EXECUTIONER: heal(7)
 			if s.foe==Foe.SUN_PRIEST: awaken(2)
-			if s.foe==Foe.WEEPING_SISTER: heal(MAX_HP)
+			if s.foe==Foe.WEEPING_SISTER: heal(9)
 			offer_reward()
 	return s.phase!="battle"
 
@@ -1128,8 +1155,11 @@ func offer_reward():
 		pool.push_front(target)
 	s.options = pool.slice(0,2)
 
+func challenge_ready():
+	return s.faith==8 and s.history.any(is_elite)
+
 func can_challenge():
-	return s.phase in ENDINGS and s.depth==0 and s.stage==4 and s.faith==8 and s.history.any(is_elite)
+	return s.phase in ENDINGS and s.depth==0 and s.stage==4 and challenge_ready()
 
 func challenge():
 	if not can_challenge(): return
@@ -1152,6 +1182,7 @@ func face_god():
 
 func enter_endless():
 	if s.phase not in ENDINGS or s.depth>0: return
+	s.epilogue = s.phase
 	heal(MAX_HP)
 	s.phase = "road"
 	s.active = s.relics.slice(0,ACTIVE_LIMIT)

@@ -6,7 +6,7 @@ const FONT = preload("res://art/Kurale-Regular.ttf")
 const PRINTS = preload("res://art/prologue.png")
 const ARENA = preload("res://art/arena.png")
 const RITUAL = "Раз за ход отдайте союзника за 1@Мана и 2@Урон врагу. Обряд зажигает 1@Руна. От 3@Руна вы платите 2@Жизнь за ещё 1@Мана и 3@Урон."
-const AWAKENING = "На 8 рунах нажмите на глаз и примените дар бога бесплатно один раз за бой. Руны останутся с вами. После пятой победы можно пробудить бога и увидеть финал культа. Без рун есть свой финал."
+const AWAKENING = "С 8 рунами нажмите на глаз для бесплатного дара раз за бой. Руны сохранятся. После пятой победы пробуждение даст второй дар за бой, а отказ даст 2 маны в начале боя. Бонус действует до конца забега."
 const TAGS = [
 	["Гибель","Призыв","Союзники","Павшие","Павшие","Жизнь","Павшие","Союзники"],
 	["Жертва","Жертва","Лечение","Жертвы","Урон","Жертва","Урон","Лечение"],
@@ -658,7 +658,7 @@ func hit(r, action, arg=0):
 	return r.has_point(hover)
 
 const TROPHIES = [14,15,2,2,3,5,6,8]
-const TREASURE = ["", "Первому призванному за бой +1@Сила", "Вам +7@Лечение", "Всем новым существам +1@Жизнь", "+2@Руна к пробуждению", "+1@Мана в начале каждого боя", "Полностью восстановить @Жизнь", ""]
+const TREASURE = ["", "Первому призванному за бой +1@Сила", "Вам +7@Лечение", "Всем новым существам +1@Жизнь", "+2@Руна к пробуждению", "+1@Мана в начале каждого боя", "Вам +9@Лечение", ""]
 const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":14,"start":14,"continue":0,"help":0,"menu":0,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"inspect":3,"pause":14}
 
 func caption(icon,t,x,y,fs,col,width):
@@ -1458,12 +1458,13 @@ func rune_eye(c,r,count,eye_only=false):
 
 var preview_runes = 1
 
+const FULL_RUNES = "Каждый ход +1@Мана. Враги бьют ещё на 1 сильнее."
 const RUNE_EFFECTS = {
 	0: "Победите в пяти боях без единой руны, чтобы открыть особый финал. Избегайте жертв и наград с рунами.",
 	1: "Жертва обычно даёт 1@Мана, наносит 2@Урон и зажигает 1@Руна. Победа над Жрецом солнца даёт 2@Руна. Руны сохраняются между боями.",
 	3: "Жертвы сильнее, но стоят здоровья. Обычно за 2@Жизнь вы получаете 2@Мана и наносите 5@Урон. Третья чаша отменяет плату за каждый третий обряд.",
 	4: "Каждому союзнику +1@Сила. Три союзника нанесут на 3 урона больше. Со следующего хода каждый удар врага тоже сильнее на 1.",
-	8: "Каждый ход +1@Мана. Враги бьют ещё на 1 сильнее. Будить ли бога, решите после пятой победы."
+	8: FULL_RUNES+" После пятой победы пробуждение даст второй дар за бой, отказ даст +2 маны в начале боя."
 }
 
 const GOD_PROMISES = [
@@ -1496,10 +1497,14 @@ func awakening_guide():
 	var r = minf(w/11.6,h*0.078)
 	glow(c,r*2.35,RED,0.17+0.07*sin(clock*2))
 	rune_eye(c,r,preview_runes)
-	var intro = "На 8 рунах откроется дар бога в бою. После пятой победы вы сможете пробудить его и увидеть финал культа."
+	var intro = "8 рун откроют дар бога. Для шестого боя в том же забеге победите хотя бы одного врага с меткой «Элита» на развилке."
 	if gift: intro = L.GOD_POWERS[hero][1]
 	ink_lines(intro,x,y+h*0.406,w-68,h*0.166,fs,TEXT)
-	label("8 рун · бесплатно один раз за бой" if gift else "Сравните эффекты · выберите число рун",x,y+h*0.519,fs-2,GOLD,w-62)
+	var uses = "8 рун · бесплатно один раз за бой"
+	if not menu and game.god_limit()==2:
+		uses = "Дважды за бой · в разные ходы"
+		if in_battle: uses = "Осталось %d из 2 · раз за ход"%game.god_left()
+	label(uses if gift else "Сравните эффекты · выберите число рун",x,y+h*0.519,fs-2,GOLD,w-62)
 	var levels = RUNE_EFFECTS.keys()
 	var step = w*0.17
 	var rad = fs*1.24
@@ -1518,7 +1523,7 @@ func awakening_guide():
 	if in_battle:
 		var effect = game.god_power()
 		available = effect.reason.is_empty()
-		description = (effect.result if available else effect.reason)+"\n"+description
+		description = (effect.result if available else effect.reason)+"\n"+(FULL_RUNES if s.has("epilogue") else description)
 	elif gift:
 		description = GOD_PROMISES[hero]+" "+description
 	chronicle(description,x,y+h*0.765,w-50,h*0.204,fs-1)
@@ -1562,9 +1567,12 @@ func top():
 	# The glyphs alone do not read as a counter, so name the count under the eye.
 	var count_text = "Руны %d / 8"%s.faith
 	var gift = s.phase=="battle" and s.faith==8
-	var charged = gift and not s.get("god_used",false)
+	var charged = gift and game.god_left()>0 and s.get("god_turn",0)!=s.turn
 	if gift:
 		count_text = "8 / 8  ·  Открыть дар" if charged else "8 / 8  ·  Дар использован"
+		if game.god_limit()==2:
+			count_text = "Дар бога · %d / 2"%game.god_left()
+			if not charged and game.god_left(): count_text = "Дар на следующем ходу"
 		if charged: glow(Vector2(W/2,y),r*2.1,GOLD,0.22+0.12*sin(clock*4))
 	var count_fs = int(r*0.6) if phone else 18
 	var count_w = FONT.get_string_size(count_text,HORIZONTAL_ALIGNMENT_LEFT,-1,count_fs).x+count_fs*1.2
@@ -1703,10 +1711,12 @@ func road():
 			var icon = 14 if Run.is_elite(id) else (7 if s.depth else TROPHIES[id])
 			if s.depth>0 and (not Run.is_elite(id) or game.available_relics().is_empty()): icon = 7
 			badge(icon,p+Vector2(d*0.39,-d*0.31),fs*1.05)
-	if paths.size()>1 and room>356:
-		var prompt = "Выберите путь"
-		if s.depth>0: prompt = "Босс · волна %d"%(s.depth+4-s.depth%4)
+	if paths.size()>1 and (room>356 or s.depth==0):
+		var prompt = "Босс · волна %d"%(s.depth+4-s.depth%4)
 		var pw = minf(map_w*0.55,fs*11)
+		if s.depth==0:
+			prompt = "Для шестого боя  ·  элита %d/1  ·  руны %d/8"%[int(s.history.any(Run.is_elite)),s.faith]
+			pw = minf(map_w*0.93,fs*21)
 		var py = pt+fs*0.94
 		var tag = Rect2(x-pw/2,py-fs*0.78,pw,fs*1.56)
 		stain(clasp(tag),INK)
@@ -1745,7 +1755,7 @@ func road():
 		caption(14,prize,cx,info_top+block*0.855,fs,GOLD,width-8)
 	elif s.depth>0:
 		caption(14,"После победы · лавка" if s.depth%4==0 else "Награда · дар или @Лечение",cx,info_top+block*0.855,fs,GOLD,width-8)
-	elif Run.is_elite(active): caption(14,"Элита  ·  дополнительный артефакт",cx,info_top+block*0.855,fs,GOLD,width-8)
+	elif Run.is_elite(active): caption(14,"Элита · артефакт и шаг к шестому бою" if not s.history.any(Run.is_elite) else "Элита · дополнительный артефакт",cx,info_top+block*0.855,fs,GOLD,width-8)
 	elif active<TREASURE.size() and TREASURE[active]!="": caption(TROPHIES[active],TREASURE[active],cx,info_top+block*0.855,fs-1,GREEN,width-8)
 	btn("В бой · "+foe[0],cx,by,width-16,"fight",active,true,true,button_h)
 
@@ -1862,11 +1872,27 @@ func blessing():
 	else:
 		symbol("Жизнь",c,d*0.38,Color(RED,fade))
 
+func sixth_hint():
+	if game.challenge_ready(): return "Выберите любой финал, затем нажмите «Дальше»." if s.phase=="choice" else "Нажмите «Дальше» и выберите «Шестой бой»."
+	if s.history.any(Run.is_elite): return "В следующий раз соберите 8 рун к концу пятого боя. Жертва даёт 1 руну."
+	if s.faith==8: return "В следующий раз победите одного врага с меткой «Элита» на развилке."
+	return "В одном забеге победите врага с меткой «Элита» на развилке и соберите 8 рун к концу пятого боя."
+
+func sixth_panel(x,bottom,w,fs):
+	var ready = game.challenge_ready()
+	var col = Color("bedca4") if ready else GOLD
+	var frame = Rect2(x-w/2,bottom-fs*4.4,w,fs*4.4)
+	box(frame,Color("101c2af5"),col,1.5)
+	var state = "открыт" if ready else "закрыт"
+	label("Шестой бой %s  ·  Элита %d/1  ·  Руны %d/8"%[state,int(s.history.any(Run.is_elite)),s.faith],x,frame.position.y+fs*0.94,fs,col,w-26)
+	ink_lines(sixth_hint(),x,bottom-fs*1.35,w-34,fs*2.35,fs-2,TEXT)
+	return frame.position.y-fs*0.4
+
 func ending():
 	var choice = s.phase=="choice"
 	var title = {"choice":"Последний обет","awake":L.CULTS[chosen][3],"free":"Первое утро","lost":"Погасшая свеча","sealed":"Новая печать"}[s.phase]
 	var body = {
-		"choice":"Сестра спит у сердца. Волк положил морду ей на колени. «Я могу вернуть вам солнце», — шепчет бог её голосом. Изнутри сургучной печати скребутся сотни маленьких зубов.",
+		"choice":"Сестра спит у сердца. «Я могу вернуть вам солнце», — шепчет бог её голосом. Изнутри печати скребутся сотни маленьких зубов.",
 		"awake":L.CULTS[chosen][5],
 		"free":L.FINALES[0],
 		"sealed":L.FINALES[1],
@@ -1899,7 +1925,10 @@ func ending():
 	var sh = fs*2.6 if waves else 0.0
 	var ph = fs*(2.75+1.22*gained.size()) if gained else 0.0
 	var extra = (sh+fs*0.4 if waves else 0.0)+(ph+fs*0.45 if gained else 0.0)
-	var top_y = H*0.248-extra*0.5 if side else H-fs*14.3-extra
+	var fifth = s.stage==4 and s.phase!="lost"
+	if fifth: extra += fs*(7.5 if choice else 6.1)
+	var top_y = H*0.248-extra*(0.62 if fifth else 0.5) if side else H-fs*14.3-extra
+	top_y = maxf(fs*1.5,top_y)
 	var art = Rect2(-origin.x,-origin.y,W-w*0.84+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,top_y+origin.y+fs*2)
 	if s.phase in Run.ENDINGS and Run.LAST_GOD in s.history: full_print(OMENS,5,3,art,side)
 	elif s.phase=="awake": full_print(OMENS,chosen,3,art,side)
@@ -1908,7 +1937,16 @@ func ending():
 	trim(x,top_y+fs*1.38,w*0.45)
 	var by = H-fs*2.35
 	var story_start = top_y+fs*2.15
-	var story_end = by-fs*(2.15 if choice and s.faith==8 else 3.78)
+	var story_end = by-fs*3.78
+	if fifth:
+		story_end = sixth_panel(x,by-fs*(5.2 if choice else 4.65),w-54,fs)
+		if choice:
+			label("Бонус до конца забега",x,by-fs*4.38,fs-2,GOLD,w-52)
+			label("+2 маны в начале боя",x-w*0.22,by-fs*2.9,fs,TEXT,w*0.41)
+			label("Дар дважды за бой",x+w*0.21,by-fs*2.9,fs,TEXT if s.faith==8 else MUTED,w*0.43)
+		else:
+			var bonus = "Дар бога дважды за бой, в разные ходы" if s.phase=="awake" else "+2 маны в начале каждого боя"
+			label(bonus,x,by-fs*3.78,fs,GOLD,w-50)
 	if waves:
 		# Abyss result: two large figures instead of numbers inside a sentence.
 		story_end -= sh+fs*0.4
@@ -1930,15 +1968,13 @@ func ending():
 		label("Выберите у ворот перед новым путём",x,plaque.end.y-fs*0.72,fs-6,MUTED,pw-30)
 	ink_lines(body,x,(story_start+story_end)/2,w-80,story_end-story_start,fs,TEXT)
 	if choice:
-		if s.faith<8:
-			label("Для пробуждения · %d из 8 рун"%s.faith,x,by-fs*2.79,fs-1,GOLD,w-45)
 		btn("Отказать",x-w*0.22,by,w*0.4,"end",0,true,true,fs*3.1)
-		btn("Пробудить",x+w*0.21,by,w*0.45,"end",1,true,s.faith==8,fs*3.1)
+		btn("Пробудить" if s.faith==8 else "Пробудить · 8 рун",x+w*0.21,by,w*0.45,"end",1,true,s.faith==8,fs*3.1)
 	else:
 		if s.phase!="lost":
 			var record = "Финал сохранён в летописи"
 			if s.get("discovery",false): record = "Открыто · "+L.SECRET[chosen][0]
-			label(record,x,by-fs*2.79,fs-3,GREEN,w-45)
+			label(record,x,by-fs*(2.46 if fifth else 2.79),fs-3,GREEN,w-45)
 		if s.phase=="lost":
 			var last_foe = "%s · ход %d"%[L.FOES[s.foe][1],s.get("turn",1)]
 			label(last_foe,x,by-fs*2.79,fs-1,GOLD,w-45)
@@ -1946,7 +1982,7 @@ func ending():
 			btn("К выбору культа",x+w*0.188,by,w*0.45,"choose_again",0,true,true,fs*3.1)
 		else:
 			btn("К культам",x-w*0.234,by,w*0.39,"choose_again",0,false,true,fs*3.1)
-			btn("За печатями" if game.can_face_god() else ("Бездна и VI бой" if game.can_challenge() else "В Бездну"),x+w*0.201,by,w*0.46,"beyond",0,true,true,fs*3.1)
+			btn("Дальше" if fifth else ("За печатями" if game.can_face_god() else "В Бездну"),x+w*0.201,by,w*0.46,"beyond",0,true,true,fs*3.1)
 
 func blood(bar):
 	var inner = bar.grow(-3)
@@ -2336,18 +2372,28 @@ func fighter(i,r,after,over=false):
 		label("Без силы",cx,y+h*0.892,fs-4,BLUE,r.size.x-12)
 	if danger:
 		var text = str(game.incoming(i))
-		if unit and not after[i]: text += " · Гибель"
+		var breach = s.get("breach",-1)==i
+		if breach:
+			if not unit: text += " · Пробой"
+			elif game.hero_hit(i): text += " · Вам −%d"%game.hero_hit(i)
+			elif not after[i]: text += " · Гибель"
+			elif after[i].revived and not unit.revived: text += " · Восстанет"
+			else: text += " · Щит"
+		elif unit and not after[i]: text += " · Гибель"
 		elif unit and after[i].revived and not unit.revived: text += " · Восстанет"
 		var w = minf(r.size.x-4,fs*(2.45 if text.length()<3 else 8))
 		var p = Vector2(cx,y+fs*0.66)
 		var flag = Rect2(p-Vector2(w/2,fs*0.65),Vector2(w,fs*1.3))
 		stain(clasp(flag),Color("901d12"))
+		if breach: rim(clasp(flag),GOLD,2)
 		if not s.get("guide",false) and pick<0:
 			var hint = "Пустое место. Вы получите %d урона."%game.unguarded(i)
 			if unit:
-				if not after[i]: hint = "Союзник погибнет, но примет весь удар."
+				if not after[i]: hint = "Союзник погибнет."
 				elif after[i].revived and not unit.revived: hint = "Союзник примет удар и восстанет с 1 жизнью."
 				else: hint = "После удара у союзника останется %d жизни."%after[i].hp
+			if breach:
+				hint += " Пробой передаёт вам до 3 урона сверх здоровья защитника. Усиление останавливает пробой."
 			tip_target("intent%d"%i,flag.grow(4),hint,true)
 		label(text,cx,p.y,fs,TEXT,w-17)
 		draw_colored_polygon(PackedVector2Array([p+Vector2(-10,fs*0.59),p+Vector2(0,fs*0.97),p+Vector2(10,fs*0.59)]),RED)
@@ -2729,7 +2775,11 @@ func battle_hint(x,y,w):
 	elif free_turn and game.damage()>=s.enemy:
 		hint = "Урон %d, у врага %d жизни. Нажми на мечи, чтобы победить."%[game.damage(),s.enemy]
 	elif game.damage()>=s.enemy: hint = "Победный удар"
-	elif game.exposed_damage()>=s.hp: hint = "Ответ врага смертелен · закройте места под ударом" if null in s.field and game.drain()<s.hp else "Ответ врага смертелен"
+	elif game.exposed_damage()>=s.hp:
+		var open_target = range(3).any(func(i): return not s.field[i] and game.unguarded(i)>0)
+		hint = "Ответ врага смертелен"
+		if open_target and game.drain()<s.hp: hint += " · закройте места под ударом"
+		elif s.get("breach",-1)>=0 and s.field[s.breach] and game.hero_hit(s.breach) and s.mana: hint += " · усильте защитника от пробоя"
 	elif clock<notice_until: hint = notice
 	elif free_turn:
 		if not lesson_note.is_empty(): hint = lesson_note
@@ -2738,6 +2788,15 @@ func battle_hint(x,y,w):
 		elif s.held: hint = "Карта с закладкой вернулась. Сыграй её в этот ход."
 		else: hint = "Призови ещё одно существо или усиль союзника."
 	elif rite_time>0 and rite!="summon": hint = s.message
+	elif s.get("breach",-1)>=0 and s.hits[s.breach]>0:
+		var lane = s.breach
+		hint = "Пробой %s · "%["I","II","III"][lane]
+		if not s.field[lane]: hint += "до 3 урона сквозь защитника. Поможет усиление"
+		elif not game.hero_hit(lane): hint += "защитник примет весь удар"
+		else:
+			hint += "вам −%d здоровья"%game.hero_hit(lane)
+			if s.mana: hint += " · усильте защитника"
+		if s.foe!=Run.Foe.EXECUTIONER: hint += ("\n" if phone else "  ·  ")+game.enemy_intent()
 	elif s.get("mentor",false) and s.stage==1 and s.turn<=2 and not s.ritual:
 		if s.field.count(null)==3: hint = "8 рун откроют путь к финалу культа. Коснитесь глаза, чтобы узнать цену."
 		else: hint = "Коснитесь союзника и выберите «В жертву», чтобы увидеть условия. Обряд добровольный."
@@ -2847,12 +2906,12 @@ const BATTLE_TIPS = {
 	"Урон":"Урон уменьшает здоровье цели. Чтобы победить, снизьте здоровье врага до нуля.",
 	"Яд":"Яд на враге добавляет урон к вашей атаке. Обычно после атаки часть яда исчезает.",
 	"Броня":"Защита уменьшает силу удара врага на указанное число.",
-	"Руна":"Жертва зажигает одну руну. На 8 рунах нажмите на глаз для дара бога. Применяется раз за бой. Пробудить бога можно в финале.",
+	"Руна":"Жертва зажигает одну руну. С 8 рунами нажмите на глаз для дара бога. Дар доступен раз за бой, после пробуждения дважды.",
 	"Жертва":"Жертва убирает союзника с поля, даёт ману, ранит врага и зажигает руну. Доступна раз за ход.",
 	"Магия":"Заклинание срабатывает сразу и не занимает место на поле.",
 	"Гибель":"Гибель от удара врага. Добровольная жертва сюда не входит.",
 	"Союзники":"Полный отряд занимает все три места на поле.",
-	"Удар":"Удар врага принимает союзник на отмеченном месте. Если место пустует, пострадает герой."
+	"Удар":"Пустое место оставляет вас без защиты. Пробой передаёт вам до 3 урона сверх здоровья защитника. Усиление останавливает пробой."
 }
 
 func battle_copy(id):
@@ -2867,7 +2926,8 @@ func battle_bonuses(id):
 			rows.append([L.TRAITS[slot][branch][0],L.BATTLE_TRAITS[slot][branch]])
 	if id in s.signs:
 		var sign_id = s.signs[id]
-		rows.append([L.SIGNS[sign_id][0],L.BATTLE_SIGNS[sign_id]])
+		var spent = s.phase=="battle" and not game.sign_ready(id)
+		rows.append([L.SIGNS[sign_id][0],"Знак уже сработал в этом бою" if spent else L.BATTLE_SIGNS[sign_id]])
 	var form = game.form_of(id)
 	if form>=0: rows.append([L.FORMS[form][0],L.BATTLE_FORMS[form]])
 	return rows
@@ -3382,7 +3442,7 @@ func rules_page(rect,fs):
 	var info = [
 		["Цель боя","Снизьте @Жизнь врага до нуля. Ваши существа атакуют вместе и бьют первыми. Если враг выживет, он ударит по красным местам."],
 		["Призыв","Перетащите карту на круг или выберите карту и место касанием. Синий кристалл @Мана показывает цену карты. Каждый ход рука и мана обновляются. Закладка на карте откладывает её: в следующем ходу она придёт четвёртой."],
-		["Защита","Поставьте союзника под удар. Он примет весь @Урон, даже если у него 1@Жизнь. Пустое место оставит вас без защиты."],
+		["Защита","Союзник принимает обычный удар целиком. При пробое вы теряете до 3@Жизнь, если урон выше здоровья союзника. Усильте его, чтобы он принял весь удар."],
 		["Усиление","Нажмите на союзника и выберите усиление. За 1@Мана он получает +2@Сила и +2@Жизнь. Усилить его можно один раз."],
 		["Жертва",RITUAL+" Удерживайте печать и отпустите её, когда круг замкнётся."],
 		["Пробуждение",AWAKENING],
@@ -4121,7 +4181,7 @@ func workshop_card():
 		var effect = ["Останется копий · %d"%(count-1),"Станет копий · %d"%(count+1),L.BATTLE_SIGNS[s.sign]][op]
 		label(title,x+w*0.066,cy-h*0.031,fs*1.09,col,w*0.744)
 		ink_lines(effect if enabled else game.craft_error(id,op),x+w*0.066,cy+h*0.031,w*0.726,h*0.066,fs-1,TEXT if enabled else MUTED)
-	var note = "Знак действует на все копии до конца забега." if craft_op==2 else "Можно выбрать одно действие за визит."
+	var note = "У всех копий один общий заряд на бой. Знак остаётся до конца забега." if craft_op==2 else "Можно выбрать одно действие за визит."
 	if craft_op in [0,1]: note = "Размер колоды после выбора · %d"%(game.pack().size()+craft_op*2-1)
 	ink_lines(note,x,y+h*0.795,w-62,h*0.099,fs-1,GOLD)
 	btn("К картам",x-w*0.232,y+h*0.914,w*0.43,"workshop",0,false,true,h*0.114)
@@ -4549,7 +4609,7 @@ func feat_clue(i,p):
 				if id not in p.hunted: return "Ещё не побеждён · "+L.FOES[id][1]
 		5: return "Лучший результат · %d"%game.s.get("record",0)
 		6: return "Ищите гостей и легенды в лавке."
-		7: return "Победите элиту и завершите путь с 8@Руна."
+		7: return "В одном забеге победите элиту на развилке и закончите пятый бой с 8@Руна."
 	return ""
 
 func album_detail(r,goals,fs,wide):
@@ -4684,7 +4744,7 @@ func journal():
 		print_cell(OMENS,5,3,Rect2(x-w*0.39,y+h*0.04,w*0.78,h*0.34))
 		var won = data.get("victory",false)
 		label("Шесть солнц" if won else "Бог шести печатей",x,y+h*0.44,fs*1.4,GOLD,w-60)
-		var note = L.LAST_END if won else "Пройдите испытания шести культов и после финала нажмите «За печатями». Выберите культ ниже, чтобы узнать его условие."
+		var note = L.LAST_END if won else "Пройдите испытания шести культов и после финала нажмите «Дальше». Выберите культ ниже, чтобы узнать его условие."
 		if seal_cult>=0:
 			var state = "Печать снята" if seal_cult in data.get("unlocked",[]) else "Испытание"
 			note = state+" · "+L.CULTS[seal_cult][0]+"\n"+L.TASKS[seal_cult]
@@ -4822,8 +4882,8 @@ func beyond():
 	var d = minf(w*0.224,h*0.182)
 	var c = Vector2(x-w*0.312,y+h*0.329)
 	beast(Run.NAME_EATER,Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d),true)
-	var note = "Для шестого боя победите элиту и завершите путь с 8@Руна."
-	if secret: note = "Победа даст легенду в лавке перед первой волной. Поражение завершит путь."
+	var note = sixth_hint() if s.stage==4 else "После вызова Богу шести печатей путь к Пожирателю имён закрыт."
+	if secret: note = "Пожиратель имён. Победите, чтобы обменять карту на легенду перед первой волной. Поражение завершит путь."
 	if won: note = "Вы вернули своё имя. Перед первой волной вас ждёт легендарная карта в лавке."
 	ink_lines(note,x+w*0.121,c.y,w*0.584,h*0.202,fs,TEXT)
 	btn("Шестой бой" if secret else ("Печать снята" if won else "Шестой бой закрыт"),x,y+h*0.491,w*0.826,"challenge",0,secret,secret,h*0.106)

@@ -6,6 +6,13 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.26.0] - 2026-12-17
+
+- **Sixth fight.** The map and ending now show both requirements and your progress. Defeat at least one elite and finish the fifth battle with eight runes in the same run. Either ending lets you continue to the sixth fight.
+- **Awakening.** Wake your god to use its power twice per battle on separate turns, or refuse to start each battle with two extra mana. The bonus lasts for the rest of the run, including the Abyss.
+- **Piercing attacks.** The Executioner's single strikes and one marked hit on even turns against the three campaign bosses can pass up to 3 excess damage through a defender. Boost the defender to block it all. The forecast shows how much health you stand to lose.
+- **Campaign balance.** A workshop sign triggers on the first summon of that card each battle, across all copies. Defeating the Weeping Sister restores 9 health.
+
 ## [0.25.0] - 2026-12-16
 
 - **Six divine powers.** Light eight runes to unlock your god's power once per battle. Preview its effect before using it. The Necromancer can bring back a fallen ally, while the Fallen Angel can heal and soften incoming blows. You still decide the god's fate at the end of the run.

@@ -44,10 +44,25 @@ static func play_turn(r,mode):
 		for i in 3:
 			if not s.field[i] and (lane==-1 or s.hits[lane]<s.hits[i]):
 				lane = i
+		# Mode 3 spends cheap cards on ordinary hits first, then looks
+		# for a sturdy defender or a boost on the piercing hit.
+		if mode==3 and s.breach>=0:
+			for i in 3:
+				if not s.field[i] and s.hits[i] and i!=s.breach:
+					lane = i
+					break
+			if (lane<0 or s.hits[lane]==0) and r.hero_hit(s.breach)>=2:
+				r.boost(s.breach)
+				if s.phase!="battle": return
 		var best = -1
 		for i in s.hand.size():
 			if s.hand[i]!=null and not Run.is_spell(s.hand[i]) and r.card(s.hand[i])[1]<=s.mana:
 				if best==-1 or r.card(s.hand[i])[1]<r.card(s.hand[best])[1]:
+					best = i
+		if mode==3 and lane>=0 and lane==s.breach and best>=0 and r.card(s.hand[best])[1]==s.mana:
+			for i in s.hand.size():
+				var id = s.hand[i]
+				if id!=null and not Run.is_spell(id) and r.card(id)[1]<=s.mana and r.stats(id)[1]>r.stats(s.hand[best])[1]:
 					best = i
 		if lane==-1 or best==-1: break
 		if mode==2: lane = s.field.find(null)
@@ -58,7 +73,7 @@ static func play_turn(r,mode):
 		if s.phase!="battle": return
 	for i in 3:
 		if s.field[i] and mode!=2: r.boost(i)
-	# Modes 0 and 1 set aside the cheapest creature left for the next turn.
+	# All but mode 2 set aside the cheapest creature left for the next turn.
 	if mode!=2:
 		var keep = -1
 		for i in s.hand.size():

@@ -26,12 +26,13 @@ The game is in Russian. No ads, no purchases, no internet.
 
 ## How it plays
 
-- **Three places, two blows.** Each turn the guardian marks which places it will strike. Summon creatures to take the blows, boost them, then attack together: you always strike first.
+- **Three places.** The guardian marks its targets. Your creatures strike first and shield you from retaliation. A piercing hit passes up to 3 excess damage through a defender. Boost the defender to block it all.
 - **Hold a card.** Tap the bookmark on a card to keep it for the next turn, where it arrives as a fourth card.
-- **Sacrifice and awakening.** Give up a creature for mana and damage, and light a rune. Runes strengthen both sides. Eight runes unlock your god's power once per battle. At the end of the run you decide whether to wake the god.
+- **Sacrifice and awakening.** Give up a creature for mana and damage, and light a rune. Eight runes unlock your god's power once per battle. Wake the god after the fifth victory to use that power twice per battle on separate turns. Refuse to gain 2 extra mana at the start of each battle. The bonus lasts for the rest of the run.
 - **Six cults.** Necromancer, Demonologist, Druid, Puppeteer, Plague Doctor and Fallen Angel, each with six creatures, two spells, a secret spell and a gift of its own.
 - **The road.** Three forks with elite foes, a spellcaster's shop and workshop, encounters with a price, 30 relics in 15 pairs, gifts and two forms of evolution for your cards.
-- **After the end.** Eight endings, a secret sixth fight, the endless Abyss with its own rules and bosses, and the God of Six Seals once every cult's trial is done.
+- **Sixth fight.** Defeat at least one elite at a fork and finish the fifth battle with eight runes in the same run. Choose either ending, then select «Дальше» and «Шестой бой».
+- **After the end.** Eight endings, the endless Abyss with its own rules and bosses, and the God of Six Seals once every cult's trial is done.
 - **Numbers:** 26 foes, 36 cult creatures and 3 legends, 12 spells, 8 achievements and a chronicle of everything you have found.
 - **Portrait and landscape.**
 
@@ -42,6 +43,8 @@ Godot 4.5.1 (GL Compatibility). Open `project.godot` in the editor, or run the c
 ```
 godot --headless --path . -s tests/rules.gd --quit-after 2      # battle rules
 godot --headless --path . -s tests/hold.gd                      # holding a card
+godot --headless --path . -s tests/finale.gd                    # piercing hits, sixth fight and ending bonuses
+godot --headless --path . -s tests/tactics.gd -- 200            # 1,200 campaigns per strategy
 godot --headless --path . -s tests/god_powers.gd                # six divine powers
 godot --headless --path . -s tests/power_balance.gd -- 100      # paired runs with and without powers
 godot --headless --path . -s tests/sim.gd                       # balance bot, 1800 runs
