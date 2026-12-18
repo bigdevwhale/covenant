@@ -182,12 +182,46 @@ func toggle_secret():
 const CAMPAIGN_LIFE = 125
 const CAMPAIGN_HIT = 1
 
+# Onslaught adapts the run to the player. An easy win raises it, a hard one lowers it.
+# Each step gives foes after the gates +PRESSURE_LIFE% life. Steps 3 and 4 add +1 hit each.
+const MAX_PRESSURE = 4
+const PRESSURE_LIFE = 10
+const EASY_WIN = 1
+const HARD_WIN = 5
+const LOW_HP = 14
+
+func pressure():
+	return s.get("pressure",0)
+
+func pressure_hit():
+	return maxi(0,pressure()-2)
+
+func adapt():
+	if s.foe in GATES or s.get("guide",false) or not s.has("fight_hp"): return
+	var lost = s.fight_hp-s.hp
+	var before = pressure()
+	if lost>=HARD_WIN or s.hp<=LOW_HP: s.pressure = maxi(0,before-1)
+	elif lost<=EASY_WIN: s.pressure = mini(MAX_PRESSURE,before+1)
+	s.pressure_shift = pressure()-before
+
+func pressure_text():
+	var text = "Натиск %d из %d · врагам +%d%%@Жизнь" % [pressure(),MAX_PRESSURE,PRESSURE_LIFE*pressure()]
+	if pressure_hit(): text += " +%d@Удар" % pressure_hit()
+	return text
+
+func pressure_news():
+	var shift = s.get("pressure_shift",0)
+	if shift>0: return "Враги заметили вашу силу. "+pressure_text()
+	if shift<0: return "Враги ослабили натиск. "+(pressure_text() if pressure() else "Натиск снят.")
+	return ""
+
 func foe_life(id):
 	var life = L.FOES[id][2]
 	if s.depth==0 and id not in GATES: life = ceili(life*CAMPAIGN_LIFE/100.0)
 	if s.legacy[2]==Mode.TEMPEST and s.depth==0 and id not in GATES: life = ceili(life*1.15)
 	if s.depth>0:
 		life = maxi(life,80)+s.depth*9+10*((s.depth-1)/4)
+	if id not in GATES: life = ceili(life*(100+PRESSURE_LIFE*pressure())/100.0)
 	return ceili(life * ([100,115,125][s.trial] if id not in GATES else 100) / 100.0)
 
 func unguarded(lane):
@@ -364,6 +398,8 @@ func fight(id):
 	s.erase("god_turn")
 	s.erase("last_fallen")
 	s.used_signs = []
+	s.fight_hp = s.hp
+	s.pressure_shift = 0
 	s.merge({"foe":id, "phase":"battle","enemy":foe_life(id),"turn":1,
 		"field":[null,null,null], "deck":[], "raised":false,"fallen":0, "offerings":0,
 		"poison":2 if has_relic(Relic.TOOTH) else 0, "first":true,
@@ -508,6 +544,7 @@ func deal(carry=0,kept=null):
 	var dmg = [4,6,8,6,6,7,6,7,7,7,8,7,7,7,8,7,5,4,8,8,7,7,6,7,7,8][s.foe] + int(s.faith>=4) + int(s.faith>=8) + (s.turn-1)/3
 	if s.depth==0 and s.foe not in GATES: dmg += CAMPAIGN_HIT
 	if s.trial==2 and s.foe not in GATES: dmg += 1
+	if s.foe not in GATES: dmg += pressure_hit()
 	if s.enraged: dmg += 1
 	dmg += 2*int(Curse.DEBT in s.curses)
 	dmg += wave_strength()+int(s.tide==Tide.FLOOD)+2*int(s.tide==Tide.GLASS)+2*int(s.foe==Foe.ICE_QUEEN and s.second_phase)
@@ -1111,6 +1148,7 @@ func check():
 		s.profile.losses += 1
 		s.phase = "lost"
 	elif s.enemy<=0:
+		adapt()
 		if is_elite(s.foe): s.profile.elites += 1
 		if s.depth>0:
 			s.profile.waves += 1

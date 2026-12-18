@@ -6,6 +6,16 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.27.0] - 2026-12-18
+
+- **Onslaught.** The run now adapts to how you play. A campaign or Abyss win where you lose at most 1 health raises the Onslaught by one step, up to 4. Losing 5 or more health, or finishing a fight on 14 health or less, lowers it by one step. Each step gives foes after the gates 10% more life. Steps 3 and 4 also add +1 to each hit. The map shows the current step under the foe, and the reward screen tells you when it changes.
+
+<!-- tg
+В «Завете» 0.27.0 появился Натиск: игра подстраивается под вашу силу.
+Победа почти без потерь усиливает следующих врагов: больше жизни, а на 3–4 ступени и сильнее удар.
+Тяжёлый бой ослабляет натиск. Текущая ступень видна на карте под врагом.
+-->
+
 ## [0.26.0] - 2026-12-17
 
 - **Sixth fight.** The map and ending now show both requirements and your progress. Defeat at least one elite and finish the fifth battle with eight runes in the same run. Either ending lets you continue to the sixth fight.

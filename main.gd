@@ -1748,7 +1748,9 @@ func road():
 	var hp = game.foe_life(active)
 	if s.get("shortcut",false): hp = ceili(hp/2.0)
 	label(foe[1]+"  ·  "+str(hp)+"@Жизнь",tx,mid-block*0.21,fs+2,GOLD,tw)
-	ink_lines(foe[3],tx,mid+block*0.105,tw,block*0.43,fs-2,TEXT)
+	var traits = foe[3]
+	if game.pressure()>0 and active not in Run.GATES: traits += "\n"+game.pressure_text()
+	ink_lines(traits,tx,mid+block*0.105,tw,block*0.43,fs-2,TEXT)
 	if active==Run.LAST_GOD: caption(14,"Награда · тайный финал",cx,info_top+block*0.855,fs,GOLD,width-8)
 	elif s.depth>0 and Run.is_elite(active):
 		var prize = "Элита · +5@Лечение" if game.available_relics().is_empty() else "Элита · артефакт и +5@Лечение"
@@ -1775,7 +1777,9 @@ func reward():
 		ink_lines("Обе формы · "+gift[0]+". "+L.BATTLE_TRAITS[Run.slot_of(treasure)][int(game.has_trait(treasure,0))],x,title_y+fs*1.78,header.size.x-58,fs*2.35,fs-2,TEXT)
 	else:
 		label("Первая победа" if s.get("mentor",false) and s.stage==0 else "Печать разбита",x,title_y,fs+12,GOLD)
-		para("Победа в Бездне  ·  Волна %d  ·  Рекорд %d"%[s.depth,s.record] if s.depth>0 else L.ECHOES[s.foe],x,title_y+fs*1.78,header.size.x-90,fs-2)
+		var echo = "Победа в Бездне  ·  Волна %d  ·  Рекорд %d"%[s.depth,s.record] if s.depth>0 else L.ECHOES[s.foe]
+		if game.pressure_news()!="": echo += "\n"+game.pressure_news()
+		para(echo,x,title_y+fs*1.78,header.size.x-90,fs-2)
 	var stacked = W<920 and H>=900
 	var gap = minf(W/(2.2 if stacked else 3.32),space*0.46)
 	var w = gap*0.88
@@ -3446,7 +3450,7 @@ func rules_page(rect,fs):
 		["Усиление","Нажмите на союзника и выберите усиление. За 1@Мана он получает +2@Сила и +2@Жизнь. Усилить его можно один раз."],
 		["Жертва",RITUAL+" Удерживайте печать и отпустите её, когда круг замкнётся."],
 		["Пробуждение",AWAKENING],
-		["Колода и сложность","Нажмите на стопку карт слева вверху, чтобы увидеть всю колоду. У ворот откройте «Наследие» для выбора героя, колоды и режима. В лавке меняйте лишние копии на гостей."],
+		["Колода и сложность","Нажмите на стопку карт слева вверху, чтобы увидеть всю колоду. У ворот откройте «Наследие» для выбора героя, колоды и режима. В лавке меняйте лишние копии на гостей. Натиск растёт после лёгких побед и спадает после тяжёлых боёв."],
 		["Артефакты","В кампании действуют все артефакты, в Бездне только шесть. Чтобы заменить один, нажмите «Артефакты» на карте, выберите запасной и укажите, какой снять. Для бонуса пары нужны оба."],
 		["Заклинания","Магия и жертва за ход дают критический удар на @Сила сильнейшего союзника. Магия и два призыва дают «Хор» и +4@Урон, если осталось хотя бы два союзника. Бонусы складываются."],
 		["Дары и элита","Второй дар даёт всем копиям +2@Сила +2@Жизнь и выбор формы. Мститель наносит @Урон при гибели, Хранитель смягчает удары. Одолейте хотя бы одного элитного врага и завершите путь с 8@Руна, чтобы открыть шестой бой."],
