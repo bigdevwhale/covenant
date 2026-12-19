@@ -1,6 +1,7 @@
 extends "res://folio.gd"
 
 const L = preload("res://lore.gd")
+const D = preload("res://deck.gd")
 const Run = preload("res://run.gd")
 const FONT = preload("res://art/Kurale-Regular.ttf")
 const PRINTS = preload("res://art/prologue.png")
@@ -13,7 +14,10 @@ const TAGS = [
 	["Стая","Защита","Броня","Сила","Жизнь","Стая","Лечение","Защита"],
 	["Защита","Урон","Защита","Сила","Сила","Усиление","Урон","Союзники"],
 	["Гибель","Усиление","Лечение","Яд ×2","Яд","Яд","Яд","Яд"],
-	["Лечение","Стойкость","Защита","Лечение","Сила","Защита","Лечение","Урон"]
+	["Лечение","Стойкость","Защита","Лечение","Сила","Защита","Лечение","Урон"],
+	["Магия","Мана","Сила","Урон","Урон","Броня","Урон","Лечение"],
+	["Усиление","Урон","Броня","Сила","Сила","Урон","Союзники","Урон"],
+	["Лечение","Сила","Лечение","Урон","Лечение","Сила","Лечение","Лечение"]
 ]
 var game = Run.new()
 var save_path = Run.SAVE
@@ -35,6 +39,11 @@ var page = 0
 var chosen = 0
 var resume = false
 var give_card = -1
+var building = []
+var deck_note = ""
+var builder_page = 0
+# Journal page of the God of Six Seals. Finale pages use 0 to 2+cults.
+const SEALS_PAGE = 99
 var book_parent = ""
 var grid_parent = ""
 var legacy_parent = ""
@@ -345,6 +354,26 @@ func activate(action, arg=0):
 		"prepare":
 			overlay = "prepare"
 			give_card = -1
+			building = game.pack().duplicate()
+			deck_note = ""
+		"deck_add":
+			deck_note = ""
+			if building.size()>=Run.DECK_SIZE: deck_note = "Колода полна · уберите карту знаком −"
+			elif building.count(arg)>=(1 if arg==Run.SECRET else Run.MAX_COPIES): deck_note = "Больше копий нельзя"
+			elif Run.is_spell(arg) and building.filter(Run.is_spell).size()>=Run.MAX_SPELLS: deck_note = "Не больше %d заклинаний"%Run.MAX_SPELLS
+			else: building.append(arg)
+		"deck_remove":
+			deck_note = ""
+			building.erase(arg)
+		"deck_default":
+			deck_note = ""
+			building = (Run.STARTERS[s.legacy[1]] if s.legacy[1]>0 else Run.PACK).duplicate()
+		"deck_apply":
+			if game.set_pack(building):
+				overlay = ""
+				tone = 3
+			else: deck_note = game.deck_error(building)
+		"loot": game.take_loot(arg); tone = 3
 		"legacy":
 			legacy_parent = overlay
 			legacy_tab = 0
@@ -367,6 +396,7 @@ func activate(action, arg=0):
 			game.set_legacy(1,0)
 			s.erase("pack")
 			give_card = -1
+			building = game.pack().duplicate()
 		"journal":
 			journal_page = -1
 			overlay = "journal"
@@ -378,12 +408,13 @@ func activate(action, arg=0):
 			overlay = "feats"
 		"feat": selected_feat = arg
 		"gallery":
-			gallery_page = chosen if arg<0 else arg
+			gallery_page = chosen*2 if arg<0 else arg
 			gallery_card = -1
 			overlay = "gallery"
 		"specimen": gallery_card = arg
 		"secret": game.toggle_secret()
 		"bag_page": bag_page = arg
+		"builder_page": builder_page = arg
 		"attune":
 			if swap_relic==arg: swap_relic = -1
 			elif swap_relic<0 or game.has_relic(swap_relic)==game.has_relic(arg):
@@ -523,7 +554,7 @@ func activate(action, arg=0):
 							attack_from = [arg==0,arg==1,arg==2]
 							finish_time = 0.69
 					if sound_on:
-						effects.stream = VOICES[Run.cult(s.field[arg].id,chosen)]
+						effects.stream = VOICES[Run.cult(s.field[arg].id,chosen)%VOICES.size()]
 						effects.pitch_scale = 1.16-0.09*Run.slot_of(s.field[arg].id)
 						effects.play()
 				pick = -1
@@ -608,7 +639,7 @@ func activate(action, arg=0):
 		clear_card_motion()
 	if not menu and not practice:
 		resume = s.phase in ["battle","road","reward","choice"] or s.phase in Run.ENDINGS
-		if action in ["craft","divine","hold","inherit","tide","attune","challenge","endless","curse","cast","exchange","way","cycle","trial","swap","reset_pack","relic","undo","start","fight","lane","offer","boost","strike","reward","evolve","secret","end","learn","skip","invoke"]:
+		if action in ["craft","divine","hold","inherit","tide","attune","challenge","endless","curse","cast","exchange","way","cycle","trial","swap","reset_pack","deck_apply","loot","relic","undo","start","fight","lane","offer","boost","strike","reward","evolve","secret","end","learn","skip","invoke"]:
 			game.save_run(save_path)
 	if menu or s.phase!="battle":
 		focus = -1
@@ -660,6 +691,11 @@ func hit(r, action, arg=0):
 const TROPHIES = [14,15,2,2,3,5,6,8]
 const TREASURE = ["", "Первому призванному за бой +1@Сила", "Вам +7@Лечение", "Всем новым существам +1@Жизнь", "+2@Руна к пробуждению", "+1@Мана в начале каждого боя", "Вам +9@Лечение", ""]
 const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":14,"start":14,"continue":0,"help":0,"menu":0,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"inspect":3,"pause":14}
+
+# One line that may carry @stat tokens, without a leading badge.
+func note_line(t,x,y,fs,col,width):
+	if "@" in t: terms(t,x,y,width,fs*1.62,fs,col)
+	else: label(t,x,y,fs,col,width)
 
 func caption(icon,t,x,y,fs,col,width):
 	if "@" in t:
@@ -778,7 +814,7 @@ func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50):
 	if action=="journal": icon = 0
 	if action=="feats": icon = 14
 	if action=="gallery" and arg==-1: icon = 4
-	if action=="gift": icon = chosen+8
+	if action=="gift": icon = cult_badge(chosen)
 	if action=="awakening": icon = 3
 	if t=="Пропустить": icon = -1
 	if action=="end": icon = 3 if arg==1 else 14
@@ -829,6 +865,10 @@ func card_figure(id,c,d,tint=Color.WHITE):
 		if is_evolved(id):
 			draw_arc(c,rad*1.07,0,TAU,64,Color("ffe1ad"),1.4,true)
 			star(c+Vector2.UP*rad,d*0.08,TEXT)
+	elif card_sheet(id):
+		var disk = oval(c,d*0.47,d*0.47)
+		portrait(Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d),disk,id,false,tint.a)
+		rim(disk,Color(L.CULTS[owner][2]) if not Run.is_spell(id) else LINE,2)
 	elif slot<4:
 		figure(owner/3,4*(owner%3)+slot,c,d,tint)
 	elif id==Run.SECRET:
@@ -854,12 +894,13 @@ func is_evolved(id):
 	return not menu and overlay!="gallery" and not Run.is_spell(id) and game.evolved(id)
 
 func card_data(id):
-	if not menu: return game.card(id)
+	if not menu or Run.is_extra(id) or Run.legendary(id): return game.card(id)
 	return L.SECRET[chosen] if id==Run.SECRET else L.CARDS[chosen][id]
 
 func ability_tag(id):
 	if Run.legendary(id): return L.LEGENDS[id-Run.LEGEND][6]
 	if id==Run.SECRET: return "Усиление"
+	if Run.is_extra(id): return D.EXTRA_TAGS[Run.cult(id,chosen)][Run.extra_index(id)]
 	return TAGS[Run.cult(id,chosen)][Run.slot_of(id)]
 
 func beast(id,r,foe=false):
@@ -913,7 +954,8 @@ func _draw():
 	draw_set_transform(origin)
 	buttons.clear()
 	if not menu and game.pending():
-		if s.has("draft"): reliquary(true)
+		if s.has("loot"): loot_draft()
+		elif s.has("draft"): reliquary(true)
 		elif s.has("event"): encounter()
 		else: crossroads()
 		control_icon("book",Vector2(52,48),30 if phone else 23)
@@ -1029,6 +1071,31 @@ func paper_link(t,x,y,w,action,arg=0,enabled=true):
 		draw_line(Vector2(x-dx,y+fs*0.72),Vector2(x+dx,y+fs*0.72),color,3 if over else 1,true)
 
 const VOWS = preload("res://art/vows2.png")
+const VOWS3 = preload("res://art/vows3.png")
+const DECKS = [preload("res://art/deck0.png"),preload("res://art/deck1.png"),preload("res://art/deck2.png"),
+	preload("res://art/deck3.png"),preload("res://art/deck4.png"),preload("res://art/deck5.png"),
+	preload("res://art/deck6.png"),preload("res://art/deck7.png"),preload("res://art/deck8.png")]
+const BASES = [preload("res://art/base6.png"),preload("res://art/base7.png"),preload("res://art/base8.png")]
+
+static func cult_badge(i):
+	return i+8 if i<6 else 20+i-6
+
+# The cult's portrait on the choice screen. The later cults live in their own sheet.
+func cult_print(i,r,side):
+	if i<6: full_print(VOWS,i,3,r,side)
+	else: full_print(VOWS3,i-6,3,r,side)
+
+func awake_print(i,r,side):
+	if i<6: full_print(OMENS,i,3,r,side)
+	else: full_print(VOWS3,i-3,3,r,side)
+
+# Extra cards and the later cults draw from 3x3 sheets: [texture, cell] or [] for older art.
+func card_sheet(id):
+	if id==null or Run.legendary(id): return []
+	var owner = Run.cult(id,chosen)
+	if Run.is_extra(id): return [DECKS[owner],Run.extra_index(id)]
+	if owner>=6: return [BASES[owner-6],Run.slot_of(id)]
+	return []
 const OMENS = preload("res://art/omens.png")
 const FATES = preload("res://art/fates.png")
 const TABLEAUX = preload("res://art/tableaux.png")
@@ -1041,7 +1108,7 @@ func paper_crop(src,target_size,vertical_anchor):
 func print_cell(tex,n,cols,r,tint=Color.WHITE):
 	var cell = tex.get_size()/Vector2(cols,2)
 	var src = Rect2(Vector2(n%cols,n/cols)*cell,cell).grow(-5)
-	var anchor = 0.09 if tex in [VOWS,OMENS,TABLEAUX] else 0.32
+	var anchor = 0.09 if tex in [VOWS,VOWS3,OMENS,TABLEAUX] else 0.32
 	draw_texture_rect_region(tex,r,paper_crop(src,r.size,anchor),tint)
 
 func wash(r,a,b,horizontal=false):
@@ -1067,16 +1134,17 @@ func home():
 	var y = (H-h)/2 if side else H-h-12
 	var w = panel-44
 	var art = Rect2(-origin.x,-origin.y,W-panel*0.87+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,y+origin.y+h*0.15)
-	full_print(VOWS,chosen,3,art,side)
+	cult_print(chosen,art,side)
 	if side:
 		draw_line(Vector2(W-panel+8,y+30),Vector2(W-panel+8,y+h-30),LINE,1,true)
 		star(Vector2(W-panel+8,H/2),10,GOLD)
 	glow(Vector2(x,y+h*0.14),w*0.6,hue,0.13)
 	label(L.CULTS[chosen][0],x,y+h*0.063,fs*1.94,TEXT,w-12)
 	label(L.CULTS[chosen][3],x,y+h*0.133,fs,hue,w-20)
-	var gap = w/6.0
-	for i in 6:
-		var point = Vector2(x+gap*(i-2.5),y+h*0.232)
+	var count = L.CULTS.size()
+	var gap = w/float(count)
+	for i in count:
+		var point = Vector2(x+gap*(i-(count-1)*0.5),y+h*0.232)
 		var radius = minf(gap*0.41,h*0.052)
 		var target = Vector2(gap*0.96,minf(gap*0.96,h*0.151))
 		var over = hit(Rect2(point-target/2,target),"hero",i)
@@ -1085,7 +1153,7 @@ func home():
 			glow(point,radius*1.65,ink,0.78)
 			draw_arc(point,radius+4,0,TAU,48,ink,3,true)
 			gem(point.x,point.y+radius+7,6,ink)
-		badge(i+8,point,radius*(1.0 if chosen==i else 0.84))
+		badge(cult_badge(i),point,radius*(1.0 if chosen==i else 0.84))
 	cult_gift(Rect2(x-w/2,y+h*0.316,w,h*0.285),fs,hue)
 	for i in 4:
 		var cy = y+h*(0.662 if i<2 else 0.77)
@@ -1216,7 +1284,7 @@ func gift_popup():
 	var gift = L.GIFTS[chosen]
 	var hue = Color(L.CULTS[chosen][2])
 	box(Rect2(x-w/2,y-h/2,w,h),INK,hue,2)
-	caption(chosen+8,gift[0],x,y-h*0.42,43 if phone else 32,hue,w-60)
+	caption(cult_badge(chosen),gift[0],x,y-h*0.42,43 if phone else 32,hue,w-60)
 	var segment = fmod(gift_time*0.58,3.0)
 	var step = int(segment)
 	var progress = fmod(segment,1.0)
@@ -1233,7 +1301,7 @@ func gift_popup():
 			if step>0: label("+1",ally.x,ally.y+d*0.29,d*0.24,GOLD)
 	sigil(c,d*0.53,Color(hue,0.49))
 	glow(c,d*0.88,hue,0.3+0.28*sin(progress*PI))
-	figure(chosen/3,4*(chosen%3)+int(chosen==5),c,d,Color(Color.WHITE,alpha))
+	cult_figure(int(chosen==5),c,d,Color(Color.WHITE,alpha))
 	var at = c+Vector2(d*0.41,d*(0.24-progress*0.3))
 	gift_mark(mark[0],at,d*0.194,hue)
 	if mark[1]!="": label(mark[1],at.x,at.y+d*0.23,d*0.226,TEXT)
@@ -1315,7 +1383,8 @@ func press_icon(p):
 		var local = p
 		if b.size()>3: local = b[0].get_center()+(p-b[0].get_center()).rotated(-b[3])
 		if not b[0].has_point(local): continue
-		if not ACTION_HINTS.has(b[1]) and b[1]!="card" and b[1]!="lane" and b[1]!="treasure" and b[1]!="swap": return false
+		if not ACTION_HINTS.has(b[1]) and b[1] not in ["card","lane","treasure","swap","deck_add","loot"]: return false
+		if b[1]=="loot" and b[2]<0: return false
 		if b[1]=="lane" and not s.field[b[2]]: return false
 		if b[1]=="treasure" and b[2]<0: return false
 		if s.get("guide",false) and not menu and b[1]!="card": return false
@@ -1332,7 +1401,7 @@ func hold_info():
 	if b[1]=="card": activate("inspect",s.hand[b[2]])
 	elif b[1]=="lane": activate("inspect",s.field[b[2]].id)
 	elif b[1]=="treasure": activate("inspect",b[2])
-	elif b[1]=="swap":
+	elif b[1] in ["swap","deck_add","loot"]:
 		activate("inspect",b[2])
 	else: activate("tip","control_"+b[1])
 
@@ -1473,7 +1542,10 @@ const GOD_PROMISES = [
 	"Ива обещает залечить раны земли.",
 	"Вей обещает мир, где никто не ошибается.",
 	"Мора обещает вернуть дыхание больным.",
-	"Аур обещает вернуть солнце."
+	"Аур обещает вернуть солнце.",
+	"Ольм обещает каждому его звезду.",
+	"Горн обещает людям тела, которые не устают.",
+	"Сангвина обещает вечную ночь без смерти."
 ]
 
 func awakening_guide():
@@ -1724,7 +1796,7 @@ func road():
 		label(prompt,x,py,fs-2,GOLD,pw-22)
 	var radius = minf(room*0.103,fs*1.92)
 	draw_colored_polygon(oval(traveler+Vector2.DOWN*radius*0.8,radius,0.27*radius),Color("2b160a88"))
-	figure(chosen/3,4*(chosen%3),traveler,radius*2)
+	cult_figure(0,traveler,radius*2)
 	if s.depth>0:
 		var reserve = s.relics.size()-s.active.size()
 		var bag = "Артефакты %d/%d"%[s.active.size(),Run.ACTIVE_LIMIT]
@@ -1935,7 +2007,7 @@ func ending():
 	top_y = maxf(fs*1.5,top_y)
 	var art = Rect2(-origin.x,-origin.y,W-w*0.84+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,top_y+origin.y+fs*2)
 	if s.phase in Run.ENDINGS and Run.LAST_GOD in s.history: full_print(OMENS,5,3,art,side)
-	elif s.phase=="awake": full_print(OMENS,chosen,3,art,side)
+	elif s.phase=="awake": awake_print(chosen,art,side)
 	else: full_print(FATES,["free","sealed","lost","choice"].find(s.phase),2,art,side)
 	label(title,x,top_y,fs*1.65,GOLD,w-52)
 	trim(x,top_y+fs*1.38,w*0.45)
@@ -2063,6 +2135,11 @@ func glow(c,r,col,alpha):
 		light_texture.fill_to = Vector2(1,0.5)
 		light_texture.gradient = gradient
 	draw_texture_rect(light_texture,Rect2(c-Vector2.ONE*r,Vector2.ONE*r*2),false,Color(col,alpha))
+
+# The cult's mark on the road and in the guide: a cut-out for the first six, a portrait disc after.
+func cult_figure(slot,c,d,tint=Color.WHITE):
+	if chosen<6: figure(chosen/3,4*(chosen%3)+slot,c,d,tint)
+	else: card_figure(slot,c,d*0.8,tint)
 
 func figure(sheet,id,c,d,tint=Color.WHITE):
 	var tex = FIGURES[sheet]
@@ -2919,8 +2996,7 @@ const BATTLE_TIPS = {
 }
 
 func battle_copy(id):
-	if Run.legendary(id): return L.BATTLE_LEGENDS[id-Run.LEGEND]
-	return L.BATTLE_CARDS[Run.cult(id,chosen if menu else s.hero)][Run.slot_of(id)]
+	return Run.battle_text(id,chosen if menu else s.hero)
 
 func battle_bonuses(id):
 	var slot = Run.slot_of(id)
@@ -3135,7 +3211,7 @@ const ALT_FOES = preload("res://art/angels.png")
 func portrait(r,path,id,foe,alpha=1.0):
 	var spell = not foe and Run.is_spell(id)
 	var owner = Run.cult(id,chosen)
-	var tex = GUARDIANS if foe else (SPELLS if spell else PORTRAITS[owner/2])
+	var tex = GUARDIANS if foe else (SPELLS if spell else PORTRAITS[mini(owner,5)/2])
 	var cell = tex.get_size()/(Vector2(2,4) if foe else Vector2(4,3))
 	var index = id if foe else (owner*2+id%2 if spell else (owner%2)*6+Run.slot_of(id))
 	var cols = 2 if foe else 4
@@ -3174,6 +3250,12 @@ func portrait(r,path,id,foe,alpha=1.0):
 		cols = 3
 		cell = tex.get_size()/Vector2(3,2)
 		index = id-8 if foe else chosen
+	var sheet = [] if foe else card_sheet(id)
+	if sheet:
+		tex = sheet[0]
+		cols = 3
+		cell = tex.get_size()/3
+		index = sheet[1]
 	var src = Rect2(Vector2(index%cols,index/cols)*cell,cell).grow(-7)
 	var crop = r.size*minf(src.size.x/r.size.x,src.size.y/r.size.y)
 	var uv = PackedVector2Array()
@@ -3291,8 +3373,9 @@ func last_card():
 
 func book_neighbor(id,direction):
 	var cards = range(last_card()+1)
+	for i in Run.EXTRA_SIZE: cards.append(Run.extra(chosen,i))
 	if not menu:
-		for guest_id in game.creatures()+s.get("visitors",[]):
+		for guest_id in game.creatures()+s.get("visitors",[])+s.get("loot",[]):
 			if guest_id>=Run.CARD_COUNT and guest_id not in cards: cards.append(guest_id)
 	var index = cards.find(id)+direction
 	return cards[index] if index>=0 and index<cards.size() else -1
@@ -3361,7 +3444,7 @@ func archive():
 	var pennant = PackedVector2Array([ribbon,ribbon+Vector2(ribbon_width,0),ribbon+Vector2(ribbon_width,fs*2.62),ribbon+Vector2(ribbon_width*0.5,fs*3.22),ribbon+Vector2(0,fs*2.62)])
 	stain(pennant,Color("70101a") if foe else hue.darkened(0.72))
 	rim(pennant,GOLD,1.6)
-	badge(1 if foe else (5 if spell else Run.cult(id,chosen)+8),ribbon+Vector2(ribbon_width/2,fs*1.34),fs*0.89)
+	badge(1 if foe else (5 if spell else cult_badge(Run.cult(id,chosen))),ribbon+Vector2(ribbon_width/2,fs*1.34),fs*0.89)
 	var title_y = art.end.y-fs*0.57
 	label(title,cx,title_y,fs*1.65,TEXT,side-fs*2.15)
 	label(sub,cx,title_y+fs*1.48,fs*0.91,hue,side-fs*2.12)
@@ -3428,14 +3511,14 @@ func archive():
 	if foe: tale = L.GUARDIAN_TALES[id]
 	elif Run.legendary(id): tale = data[5]
 	elif id==Run.SECRET: tale = L.TASKS[chosen]
-	else: tale = L.CARD_TALES[Run.cult(id,chosen)][Run.slot_of(id)]
+	else: tale = Run.card_tale(id,chosen)
 	ink_lines(tale,tx,story_y+space*0.6,tw-fs*0.38,space*0.77,fs*0.933,Color("e1c8a9"))
 	if foe:
 		btn("Закрыть",tx,footer,tw*0.76,"close",0,true,true,fs*2.93)
 	else:
 		var links_y = footer-fs*2.99 if tall_card else (stats_y+r.end.y)*0.5
 		var link_gap = side*0.23
-		seal_button("Ваш дар" if id>=Run.CARD_COUNT else "Дар культа",Vector2(cx-link_gap,links_y),side*0.44,fs,"gift",0,chosen+8,Color(L.CULTS[chosen][2]))
+		seal_button("Ваш дар" if id>=Run.CARD_COUNT and Run.cult(id,chosen)!=chosen else "Дар культа",Vector2(cx-link_gap,links_y),side*0.44,fs,"gift",0,cult_badge(chosen),Color(L.CULTS[chosen][2]))
 		seal_button("Существа" if spell else "Заклинания",Vector2(cx+link_gap,links_y),side*0.44,fs,"detail",0 if spell else Run.CREATURE_COUNT,4 if spell else 5,BLUE if spell else MAGIC)
 		var gap = tw*0.36
 		archive_step("Назад",Vector2(tx-gap,footer),tw*0.28,fs,id,-1)
@@ -3535,7 +3618,7 @@ func popup():
 		x = W-w/2
 		var base = H*0.15 if side else H-fs*20
 		var art = Rect2(-origin.x,-origin.y,W-w*0.87+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,base+origin.y+fs*2)
-		full_print(VOWS,chosen,3,art,side)
+		cult_print(chosen,art,side)
 		label("Тренировка" if practice else chapter_name(),x,base,fs*1.64,TEXT,w-58)
 		if s.region>=0: ink_lines(L.REGIONS[s.region][1]+" "+tide_line(),x,base+fs*1.95,w-42,fs*2.4,fs-2,GOLD)
 		elif s.tide>=0 or s.depth>0: ink_lines(tide_line(),x,base+fs*1.95,w-42,fs*2.3,fs-2,GOLD)
@@ -3794,7 +3877,10 @@ const CULT_LESSON = [
 	"После ответа врага выжившие получат +1 к силе и жизни.",
 	"Куклы усиливают друг друга, когда встают рядом.",
 	"Каждый призыв добавляет 2 яда. При атаке яд ранит врага.",
-	"За каждый удар по союзнику враг сам теряет 2 жизни."
+	"За каждый удар по союзнику враг сам теряет 2 жизни.",
+	"Каждое заклинание даёт союзникам +1 к силе и ранит врага.",
+	"Усиление даёт больше, чем обычно, и ранит врага.",
+	"Атака отряда лечит вас. На краю гибели сильнее."
 ]
 
 func lesson_allows(action,arg):
@@ -4255,43 +4341,132 @@ func deck_grid():
 	btn("Книга карт",x-w*0.235,y+h-foot*0.49,w*0.45,"inspect",0,false,true,fs*2.76)
 	btn("Закрыть",x+w*0.235,y+h-foot*0.49,w*0.45,"close",0,true,true,fs*2.76)
 
+# The deck builder before the first fight: every card of the cult, 0-3 copies each.
 func prepare_pack():
-	var w = minf(982,W-36)
-	var h = minf(H-32,1220 if phone else 804)
+	var w = minf(1180,W-24)
+	var h = minf(H-24,1360 if phone else 860)
 	var x = W/2
 	var y = (H-h)/2
-	var fs = 30 if phone else 21
+	var fs = 28 if phone else 20
 	var hue = Color(L.CULTS[chosen][2])
 	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
-	caption(chosen+8,"Колода · 12 карт",x,y+h*0.058,fs*1.35,GOLD,w-72)
-	var hint = "Выберите лишнюю копию · удерживайте для осмотра" if give_card<0 else "Чем заменить карту «%s»?"%game.card(give_card)[0]
-	label(hint,x,y+h*0.126,fs,TEXT,w-58)
-	var cw = (w-60)/3
-	var ch = h*0.204
-	for i in 6:
-		var mid = Vector2(x+(i%3-1)*cw,y+h*0.277+(i/3)*ch)
-		var rect = Rect2(mid-Vector2(cw,ch)*0.47,Vector2(cw,ch)*0.94)
-		var n = game.pack().count(i)
-		var valid = n>1 if give_card<0 else i==give_card or game.can_swap(give_card,i)
-		var lit = (hit(rect,"swap",i) and valid) or i==give_card
-		box(rect,Color("33201d") if lit else INK,hue if lit else LINE,3 if lit else 1)
-		var portrait = rect.grow(-5)
-		portrait.size.y -= fs*1.53
-		beast(i,portrait)
-		mana_jewel(rect.position+Vector2.ONE*fs,fs*0.82,game.card(i)[1])
-		label(game.card(i)[0]+" ×"+str(n),mid.x,rect.end.y-fs*0.83,fs,GOLD,cw-22)
-		if not valid: stain(cut(rect,12),Color("0805048c"))
-	if chosen in s.unlocked:
-		var spell_id = 6 if Run.SECRET in game.pack() else Run.SECRET
-		btn(game.card(6 if spell_id==Run.SECRET else Run.SECRET)[0]+"  →  "+game.card(spell_id)[0],x,y+h*0.634,w-48,"secret",0,false,true,h*0.082)
-	else: label("Оставьте все виды существ и хотя бы двух за 1@Мана",x,y+h*0.642,fs-2,MUTED,w-54)
+	var pool = Run.own_cards(chosen,chosen in s.unlocked)
+	var spells = building.filter(Run.is_spell).size()
+	caption(cult_badge(chosen),"Колода · %d / %d"%[building.size(),Run.DECK_SIZE],x,y+fs*1.5,fs*1.4,GOLD,w-72)
+	var rule_text = "Существа %d · Заклинания %d из %d · Удерживайте карту для осмотра"%[building.size()-spells,spells,Run.MAX_SPELLS]
+	if deck_note!="": rule_text = deck_note
+	label(rule_text,x,y+fs*3.15,fs-1,RED if deck_note!="" else MUTED,w-40)
+	var cols = 3 if W<H*1.05 else 6
+	var per_page = cols*(3 if cols==6 else 4)
+	var pages = ceili(float(pool.size())/per_page)
+	builder_page = clampi(builder_page,0,pages-1)
+	var shown = pool.slice(builder_page*per_page,(builder_page+1)*per_page)
+	var top = y+fs*4.3
+	var area_h = h*(0.6 if pages==1 else 0.56)
+	var rows = ceili(float(per_page)/cols)
+	var cw = (w-28)/cols
+	var ch = area_h/rows
+	for i in shown.size():
+		var id = shown[i]
+		var data = game.card(id)
+		var n = building.count(id)
+		var spell = Run.is_spell(id)
+		var c = Vector2(x+cw*(i%cols-(cols-1)*0.5),top+ch*(i/cols+0.5))
+		var rect = Rect2(c-Vector2(cw,ch)/2,Vector2(cw,ch)).grow(-4)
+		var f = minf(fs,minf(ch*0.15,cw*0.12))
+		var face = Rect2(rect.position+Vector2(5,5),Vector2(rect.size.x-10,rect.size.y-f*2.6))
+		# The minus sits on the card: register it first so it wins the tap.
+		var minus = Rect2(face.end.x-f*2.3,face.end.y-f*2.3,f*2.1,f*2.1)
+		if n: hit(minus,"deck_remove",id)
+		var over = hit(rect,"deck_add",id)
+		var frame = cut(rect,10)
+		stain(frame,Color("42291e") if over else (Color("2b1d1c") if n else Color("181014")))
+		rim(frame,GOLD if n else (MAGIC if spell else hue),2.4 if n else 1.2)
+		portrait(face,cut(face,8),id,false,1.0 if n else 0.62)
+		mana_jewel(face.position+Vector2.ONE*f*0.95,f*0.85,data[1])
+		label(data[0],c.x,face.end.y+f*0.72,f,GOLD if n else TEXT,rect.size.x-12)
+		var stat = "Заклинание" if spell else "%d@Сила  %d@Жизнь"%[data[2],data[3]]
+		if id==Run.SECRET: stat = "Тайное"
+		note_line(stat,c.x,face.end.y+f*1.85,f-3,MAGIC if spell else MUTED,rect.size.x-12)
+		if n:
+			var tag = Vector2(face.end.x-f*1.1,face.position.y+f*1.1)
+			draw_circle(tag,f*1.05,INK)
+			draw_arc(tag,f*1.05,0,TAU,32,GOLD,2,true)
+			label("×%d"%n,tag.x,tag.y,f*1.05,GOLD,f*2)
+			draw_circle(minus.get_center(),f*0.98,Color("3a1612"))
+			draw_arc(minus.get_center(),f*0.98,0,TAU,32,RED,2,true)
+			label("−",minus.get_center().x,minus.get_center().y,f*1.4,TEXT,f*2)
+	var below = top+area_h
+	if pages>1:
+		btn("‹",x-w*0.3,below+fs*1.4,w*0.18,"builder_page",builder_page-1,false,builder_page>0,fs*2.3)
+		label("%d / %d"%[builder_page+1,pages],x,below+fs*1.4,fs,TEXT,w*0.2)
+		btn("›",x+w*0.3,below+fs*1.4,w*0.18,"builder_page",builder_page+1,false,builder_page<pages-1,fs*2.3)
+		below += fs*2.8
+	var cw3 = (w-60)/3
 	for i in 3:
-		btn(L.TRIALS[i][0],x+(i-1)*cw,y+h*0.723,cw-6,"trial",i,i==s.trial,i==0 or s.cleared,h*0.089)
+		btn(L.TRIALS[i][0],x+(i-1)*cw3,below+fs*1.5,cw3-6,"trial",i,i==s.trial,i==0 or s.cleared,fs*2.4)
 	var desc = L.TRIALS[s.trial][1] if s.cleared else "Другие уровни сложности откроются после первой победы."
-	ink_lines(desc,x,y+h*0.82,w-64,h*0.092,fs,TEXT)
-	btn("Сбросить",x-w*0.328,y+h*0.925,w*0.265,"reset_pack",0,false,true,h*0.094)
-	btn("Все карты",x,y+h*0.925,w*0.354,"book",0,false,true,h*0.094)
-	btn("Готово",x+w*0.328,y+h*0.925,w*0.265,"close",0,true,true,h*0.094)
+	ink_lines(desc,x,below+fs*3.9,w-64,fs*2.4,fs-1,TEXT)
+	var error = game.deck_error(building)
+	var ready = error==""
+	if not ready and deck_note=="": label(error,x,y+h-fs*4.6,fs-1,RED,w-40)
+	btn("Стандартная",x-w*0.33,y+h-fs*1.8,w*0.3,"deck_default",0,false,true,fs*2.6)
+	btn("Отмена",x,y+h-fs*1.8,w*0.3,"close",0,false,true,fs*2.6)
+	btn("Готово",x+w*0.33,y+h-fs*1.8,w*0.3,"deck_apply",0,true,ready,fs*2.6)
+
+# After a won fight: one of three cards of your own cult joins the deck.
+func loot_draft():
+	scene_floor(VAULT,0,Color("987653"))
+	draw_rect(Rect2(-origin,size),Color("0c04076e"))
+	var fs = 30 if phone else (23 if W>=1100 else 20)
+	var x = W/2
+	var tall = H>W*1.08
+	var h = minf(H-26,1400 if tall else 820)
+	var w = minf(W-28,1200)
+	var y = (H-h)/2
+	stain(clasp(Rect2(x-w*0.471,y+h*0.009,w*0.942,h*0.13)),Color("0d1625f2"))
+	label("Находка культа",x,y+h*0.055,fs*1.54,GOLD,w-170)
+	label("Возьмите карту в колоду или пройдите мимо · колода %d / %d"%[game.pack().size(),Run.MAX_PACK],x,y+h*0.108,fs-1,TEXT,w-76)
+	var n = s.loot.size()
+	for i in n:
+		var id = s.loot[i]
+		var a = game.card(id)
+		var have = game.pack().count(id)
+		var note = "Новая карта" if have==0 else "В колоде ×%d"%have
+		if not Run.is_spell(id): note = "%d@Сила %d@Жизнь · "%[a[2]+game.level_of(id),a[3]+game.level_of(id)]+note
+		if tall:
+			# One row per card: art on the left, rules on the right.
+			var rh = h*0.235
+			var r = Rect2(x-w/2+8,y+h*0.16+i*(rh+h*0.012),w-16,rh)
+			var over = hit(r,"loot",id)
+			stain(cut(r,14),Color("0d1625f7"))
+			rim(cut(r,14),GOLD if over else LINE,2.6 if over else 1.6)
+			var d = rh-16
+			var pic = Rect2(r.position+Vector2(8,8),Vector2(d*0.86,d))
+			beast(id,pic)
+			mana_jewel(pic.position+Vector2.ONE*fs*0.9,fs*0.85,a[1])
+			var tx = pic.end.x+(r.end.x-pic.end.x)/2
+			var tw = r.end.x-pic.end.x-24
+			label(a[0],tx,r.position.y+rh*0.16,fs*1.15,GOLD,tw)
+			note_line(note,tx,r.position.y+rh*0.36,fs-3,GREEN if have==0 else MUTED,tw)
+			battle_line("loot%d"%i,battle_copy(id),tx,r.position.y+rh*0.7,tw,rh*0.5,fs-2)
+			continue
+		var cw = minf(w/n-18,h*0.66/1.48)
+		var chh = cw*1.48
+		var p = Vector2(x+(i-(n-1)*0.5)*(cw+18),y+h*0.53)
+		var r = Rect2(p-Vector2(cw,chh)/2,Vector2(cw,chh))
+		var over = hit(r,"loot",id)
+		if over: glow(p,cw*0.9,GOLD,0.5)
+		stain(cut(Rect2(r.position+Vector2(7,11),r.size),12),Color("000000af"))
+		box(r,INK,GOLD if over else LINE,3 if over else 2)
+		var pic = r.grow(-6)
+		pic.size.y -= fs*5.2
+		beast(id,pic)
+		card_plaque(r,id,pic.end.y+fs*0.9,fs*1.43)
+		mana_jewel(r.position+Vector2.ONE*fs*1.21,fs*1.09,a[1])
+		note_line(note,p.x,pic.end.y+fs*2.1,fs-3,GREEN if have==0 else MUTED,cw-12)
+		battle_line("loot%d"%i,battle_copy(id),p.x,r.end.y-fs*1.5,cw-18,fs*2.4,fs-3)
+	btn("Пройти мимо",x,y+h-fs*2.2,minf(w*0.5,520),"loot",-1,false,true,fs*2.8)
 
 func relic_seal(c,d,icon,hue,seed_id):
 	glow(c,d*0.89,hue,0.44+0.07*sin(clock*2+seed_id))
@@ -4514,7 +4689,8 @@ func closest_feat():
 
 func album_art(r,i,feats):
 	if not feats:
-		print_cell(FATES if i<2 else OMENS,i if i<2 else i-2,2 if i<2 else 3,r)
+		if i>=8: print_cell(VOWS3,i-5,3,r)
+		else: print_cell(FATES if i<2 else OMENS,i if i<2 else i-2,2 if i<2 else 3,r)
 		return
 	match i:
 		0: print_cell(FATES,3,2,r)
@@ -4580,17 +4756,18 @@ func album_entry(r,i,goals,fs):
 func album_seals(r,fs):
 	var data = game.s
 	var cleared = data.get("unlocked",[])
-	var lit = hit(r,"memory",8)
+	var lit = hit(r,"memory",SEALS_PAGE)
 	var c = r.get_center()
 	var w = r.size.x
-	var title = "Шесть солнц" if data.get("victory",false) else "Печати бога · %d/6"%cleared.size()
+	var title = "Шесть солнц" if data.get("victory",false) else "Печати бога · %d/%d"%[mini(cleared.size(),Run.SEALS),Run.SEALS]
 	box(r,Color("47291e") if lit else Color("291b1c"),GOLD if lit else LINE,2)
 	label(title,c.x-w*0.263,c.y,fs*1.03,GOLD,w*0.435)
-	var step = w*0.077
-	var d = minf(r.size.y*0.326,step*0.425)
-	for j in 6:
-		var spot = Vector2(c.x+w*0.017+j*step,c.y)
-		badge(8+j,spot,d)
+	var count = L.CULTS.size()
+	var step = w*0.462/count
+	var d = minf(r.size.y*0.326,step*0.43)
+	for j in count:
+		var spot = Vector2(c.x+step*0.3+j*step,c.y)
+		badge(cult_badge(j),spot,d)
 		if j in cleared:
 			draw_arc(spot,d+2,0,TAU,32,GOLD,2,true)
 			star(spot+Vector2.DOWN*d,d*0.42,GOLD)
@@ -4606,7 +4783,7 @@ func feat_clue(i,p):
 			if p.forms.is_empty(): return "Дайте существу второй дар."
 			return "Осталась форма · "+L.FORMS[1 if 0 in p.forms else 0][0]
 		3:
-			for n in 6:
+			for n in L.CULTS.size():
 				if n not in p.cult_wins: return "Ещё без победы · "+L.CULTS[n][0]
 		4:
 			for id in Run.ABYSS_BOSSES:
@@ -4662,7 +4839,7 @@ func album_detail(r,goals,fs,wide):
 		if not menu and not unlocked:
 			var current = data.hp if chosen==5 else data.progress
 			state = "%d/%d"%[mini(current,L.GOALS[chosen]),L.GOALS[chosen]]
-		caption(8+chosen,L.CULTS[chosen][0]+" · "+state,x,y+h*0.13,fs*1.12,GOLD,w)
+		caption(cult_badge(chosen),L.CULTS[chosen][0]+" · "+state,x,y+h*0.13,fs*1.12,GOLD,w)
 		ink_lines(L.TASKS[chosen],x,y+h*0.365,w,h*0.31,fs,TEXT)
 		var spell = ("Открыто · " if unlocked else "Награда · ")+L.SECRET[chosen][0]
 		label(spell,x,y+h*0.628,fs,GREEN,w)
@@ -4686,7 +4863,8 @@ func album(feats):
 	var foot = fs*3.3
 	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	var title = "Достижения" if feats else "Летопись · Финалы"
-	caption(14 if feats else 0,title+"  ·  %d / %d"%[count,8 if feats else 9],x,y+head*0.56,fs*1.48,GOLD,width-24)
+	var total = 8 if feats else 2+L.CULTS.size()
+	caption(14 if feats else 0,title+"  ·  %d / %d"%[count,total+int(not feats)],x,y+head*0.56,fs*1.48,GOLD,width-24)
 	var line = y+head+fs*0.86
 	if feats:
 		var p = data.get("profile",Run.PROFILE)
@@ -4719,8 +4897,8 @@ func album(feats):
 	grid.position.y += banner.size.y+gap
 	grid.size.y -= banner.size.y+gap
 	var cols = 4 if grid.size.x>=grid.size.y*1.35 else 2
-	var step = (grid.size+Vector2.ONE*gap)/Vector2(cols,8/cols)
-	for i in 8:
+	var step = (grid.size+Vector2.ONE*gap)/Vector2(cols,ceili(float(total)/cols))
+	for i in total:
 		var cell = Rect2(grid.position+Vector2(i%cols,i/cols)*step,step-Vector2.ONE*gap)
 		album_entry(cell,i,goals,fs)
 	var by = bottom+gap+foot*0.46
@@ -4744,18 +4922,18 @@ func journal():
 	var data = game.s
 	var found = data.get("finales",[])
 	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
-	if journal_page==8:
+	if journal_page==SEALS_PAGE:
 		print_cell(OMENS,5,3,Rect2(x-w*0.39,y+h*0.04,w*0.78,h*0.34))
 		var won = data.get("victory",false)
 		label("Шесть солнц" if won else "Бог шести печатей",x,y+h*0.44,fs*1.4,GOLD,w-60)
-		var note = L.LAST_END if won else "Пройдите испытания шести культов и после финала нажмите «Дальше». Выберите культ ниже, чтобы узнать его условие."
+		var note = L.LAST_END if won else "Пройдите испытания любых шести культов и после финала нажмите «Дальше». Выберите культ ниже, чтобы узнать его условие."
 		if seal_cult>=0:
 			var state = "Печать снята" if seal_cult in data.get("unlocked",[]) else "Испытание"
 			note = state+" · "+L.CULTS[seal_cult][0]+"\n"+L.TASKS[seal_cult]
 		ink_lines(note,x,y+h*0.582,w-64,h*0.204,fs-1,TEXT)
-		for i in 6:
+		for i in L.CULTS.size():
 			var done = i in data.get("unlocked",[])
-			var r = Rect2(x+w*((i%3-1)*0.31-0.15),y+h*(0.705+0.083*(i/3)),w*0.30,h*0.073)
+			var r = Rect2(x+w*((i%3-1)*0.31-0.15),y+h*(0.68+0.064*(i/3)),w*0.30,h*0.057)
 			var active = hit(r,"seal_cult",i) or seal_cult==i
 			box(r,Color("3d251a") if active else (Color("213022") if done else INK),GOLD if active else (GREEN if done else LINE),2)
 			if done: star(Vector2(r.position.x+fs*0.58,r.get_center().y),fs*0.32,GOLD)
@@ -4793,14 +4971,16 @@ func records():
 	var fs = 30 if phone else 22
 	var p = game.s.get("profile",Run.PROFILE)
 	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
-	var legends = gallery_page==6
-	var name_text = "Легенды" if legends else L.CULTS[gallery_page][0]
-	label("Коллекция · %d / %d"%[p.cards.size(),Run.LEGEND+L.LEGENDS.size()-Run.CARD_COUNT],x,y+h*0.064,fs*1.38,GOLD,w-40)
-	label(name_text+"  ·  Страница %d из 7"%(gallery_page+1),x,y+h*0.137,fs+1,TEXT,w-35)
+	var last_page = 2*L.CULTS.size()
+	var legends = gallery_page==last_page
+	var owner = gallery_page/2
+	var name_text = "Легенды" if legends else L.CULTS[owner][0]+(" · новые" if gallery_page%2 else "")
+	label("Коллекция · %d / %d"%[p.cards.size(),Run.collection_size()],x,y+h*0.064,fs*1.38,GOLD,w-40)
+	label(name_text+"  ·  Страница %d из %d"%[gallery_page+1,last_page+1],x,y+h*0.137,fs+1,TEXT,w-35)
 	var selected = gallery_card
 	var count = L.LEGENDS.size() if legends else Run.CREATURE_COUNT
 	for i in count:
-		var id = Run.LEGEND+i if legends else Run.guest(gallery_page,i)
+		var id = Run.LEGEND+i if legends else (Run.extra(owner,i) if gallery_page%2 else Run.guest(owner,i))
 		var known = id in p.cards
 		if selected<0 and known: selected = id
 		var cx = x+(i%3-1)*w*0.30
@@ -4813,23 +4993,23 @@ func records():
 		else:
 			box(area,Color("23161a"),LINE,1.5)
 			sigil(area.get_center(),d*0.36,LINE)
-			var source = "Легендарный обмен в лавке" if legends else "Начните путь за культ «%s» или получите это существо в лавке."%name_text
+			var source = "Легендарный обмен в лавке" if legends else "Возьмите это существо в колоду культа «%s»."%L.CULTS[owner][0]
 			var lit = tip_target("locked%d"%id,area,source)
 			badge(14,Vector2(cx,cy),d*0.223)
 			if lit: rim(cut(area,12),GOLD,2)
-		var card = L.LEGENDS[i] if legends else L.CARDS[gallery_page][i]
+		var card = game.card(id)
 		label(card[0] if known else "Закрыто",cx,area.end.y+h*0.029,fs-1,GOLD if selected==id else MUTED,w*0.283)
 	rule(x,y+h*0.682,w*0.78)
 	if selected>=0:
-		var data = L.LEGENDS[selected-Run.LEGEND] if legends else L.CARDS[gallery_page][Run.slot_of(selected)]
+		var data = game.card(selected)
 		label("%s · %d@Мана %d@Сила %d@Жизнь"%[data[0],data[1],data[2],data[3]],x,y+h*0.728,fs,GOLD,w-56)
-		ink_lines(L.BATTLE_LEGENDS[selected-Run.LEGEND] if legends else L.BATTLE_CARDS[gallery_page][Run.slot_of(selected)],x,y+h*0.798,w-64,h*0.093,fs-1,TEXT)
+		ink_lines(Run.battle_text(selected,chosen),x,y+h*0.798,w-64,h*0.093,fs-1,TEXT)
 	else:
-		var tip = "Получите легендарное существо в лавке." if legends else "Начните путь за этот культ или возьмите его существо в лавке."
+		var tip = "Получите легендарное существо в лавке." if legends else "Соберите колоду этого культа или найдите карту после боя."
 		ink_lines(tip,x,y+h*0.768,w-74,h*0.14,fs,TEXT)
 	btn("Назад",x-w*0.335,y+h*0.919,w*0.27,"gallery",gallery_page-1,false,gallery_page>0,h*0.095)
 	btn("К летописи",x,y+h*0.919,w*0.38,"journal",0,true,true,h*0.095)
-	btn("Далее",x+w*0.335,y+h*0.919,w*0.27,"gallery",gallery_page+1,false,gallery_page<6,h*0.095)
+	btn("Далее",x+w*0.335,y+h*0.919,w*0.27,"gallery",gallery_page+1,false,gallery_page<last_page,h*0.095)
 
 func crossroads():
 	var id = s.way

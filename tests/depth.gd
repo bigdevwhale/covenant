@@ -124,6 +124,7 @@ func forms():
 		s.options = [0,1]
 		s.traits[0] = 1
 		r.reward(0,1,form)
+		r.take_loot(-1)
 		assert(r.form_of(0)==form and s.profile.forms==[form] and r.level_of(0)==2)
 		r.encounter(false)
 		r.take_relic(s.draft[0])

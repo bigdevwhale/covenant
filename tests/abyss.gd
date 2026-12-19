@@ -93,6 +93,7 @@ func legends():
 			s.phase = "reward"
 			s.options = [id,0]
 			r.reward(id,branch)
+			r.take_loot(-1)
 		assert(r.evolved(id) and r.level_of(id)==3 and r.level_of(0)==0)
 		assert(reload_run(r).evolved(id))
 	return true
@@ -142,6 +143,7 @@ func stress():
 		r.check()
 		assert(s.phase=="reward" and s.record==wave)
 		r.reward(s.options[0])
+		r.take_loot(-1)
 		var steps = 0
 		while r.pending():
 			steps += 1

@@ -46,6 +46,7 @@ func go():
 	s.enemy = 0
 	m.game.check()
 	m.game.reward(s.options[0])
+	m.game.take_loot(-1)
 	await shot("trade")
 	var guest = s.event[1]
 	await tap("inspect",guest)

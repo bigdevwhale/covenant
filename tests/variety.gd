@@ -118,6 +118,7 @@ func routes():
 		s.enemy = 0
 		r.check()
 		r.reward(s.options[0])
+		r.take_loot(-1)
 		assert(not s.has("bounty") and s.has("event"))
 		r.encounter(false)
 		r.take_relic(s.draft[0])
@@ -141,10 +142,11 @@ func guests():
 				s.enemy = 0
 				r.check()
 				r.reward(s.options[0])
+				r.take_loot(-1)
 				assert(s.visitors.size() in [2,3] and s.event[1] in s.visitors)
-				assert(Run.cult(s.visitors[-2],h)!=Run.cult(s.visitors[-1],h))
+				# The shop offers creatures of your own cult, never another cult's guests.
 				for visitor in s.visitors:
-					assert((Run.legendary(visitor) or Run.cult(visitor,h)!=h) and r.can_swap(s.event[0],visitor))
+					assert((Run.legendary(visitor) or (Run.is_extra(visitor) and Run.cult(visitor,h)==h)) and r.can_swap(s.event[0],visitor))
 				r.cycle_trade(1)
 				assert(s.event[1]==s.visitors[1])
 				if slot==0: round_trip(r)
@@ -183,6 +185,7 @@ func guests():
 				s.options = [id,1]
 				var native = s.traits[slot]
 				r.reward(id,1)
+				r.take_loot(-1)
 				assert(r.has_trait(id,1) and s.traits[slot]==native)
 				if slot==5: round_trip(r)
 	return true

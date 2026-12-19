@@ -25,6 +25,7 @@ func _initialize():
 							Sim.play_turn(r,mode)
 						if s.phase=="reward":
 							r.reward(-1 if s.hp<10 else s.options.min())
+							r.take_loot(-1)
 					final += r.pressure()
 					if s.phase=="choice": wins += 1
 				line += "   %s wins %d%% p %.2f" % ["fixed" if fixed else "adapt",wins/3,final/300.0]

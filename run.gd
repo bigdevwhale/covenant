@@ -1,6 +1,7 @@
 extends RefCounted
 
 const L = preload("res://lore.gd")
+const D = preload("res://deck.gd")
 const MAX_HP = 24
 const SAVE = "user://covenant_v1.save"
 
@@ -13,12 +14,24 @@ const NAME_EATER = 18
 const ABYSS_BOSSES = [19,20,21]
 const LAST_GOD = 25
 const MIN_PACK = 9
-const MAX_PACK = 15
+const MAX_PACK = 18
+const DECK_SIZE = 12
+const MAX_COPIES = 3
+const MAX_SPELLS = 4
+const CULT_COUNT = 9
+# Wins with this many cults open the God of Six Seals.
+const SEALS = 6
+# Extra cult cards: six creatures and three spells per cult. IDs are absolute.
+const EXTRA = 100
+const EXTRA_SIZE = 9
+const ID_LIMIT = EXTRA + EXTRA_SIZE*CULT_COUNT
+# Legends moved from 45 when three cults joined. Old saves are remapped on load.
+const OLD_LEGEND = 45
 enum Craft { REMOVE, COPY, SIGN }
 const ACTIVE_LIMIT = 6
 enum Tide { ZENITH, FLOOD, STORM, RAIN, WINGS, FORGE, SNAKES, GLASS }
 enum Form { AVENGER, GUARDIAN }
-const LEGEND = CARD_COUNT + CREATURE_COUNT*6
+const LEGEND = CARD_COUNT + CREATURE_COUNT*CULT_COUNT
 const ENDINGS = ["sealed","awake","free"]
 enum Curse { HARVEST, DEBT, HUNGER }
 
@@ -33,25 +46,77 @@ const STARTERS = [PACK, [0,0,1,1,2,2,3,4,5,5,6,7], [0,0,1,2,3,3,4,4,4,5,6,7]]
 enum Leader { WANDERER, AGATHA, MIRON }
 enum Mode { PATH, CHASE, TEMPEST }
 
+static func is_extra(id):
+	return id!=null and id>=EXTRA and id<ID_LIMIT
+
+static func extra_index(id):
+	return (id-EXTRA)%EXTRA_SIZE
+
+static func extra(cult_id,index):
+	return EXTRA + cult_id*EXTRA_SIZE + index
+
 static func is_spell(id):
+	if is_extra(id): return extra_index(id)>=CREATURE_COUNT
 	return id!=null and id>=CREATURE_COUNT and id<CARD_COUNT
+
+# Every card of one cult as the deck builder lists it. Native IDs stand for the hero's own cult.
+static func cult_cards(secret=false):
+	var cards = range(CARD_COUNT-1)
+	if secret: cards.append(SECRET)
+	return cards
+
+static func own_cards(hero,secret=false):
+	var cards = cult_cards(secret)
+	for i in EXTRA_SIZE: cards.append(extra(hero,i))
+	return cards
+
+# Effect code: cult and position. Natives use 0-8, extras 9-17.
+static func code(id,hero):
+	if is_extra(id): return "%d.%d"%[cult(id,hero),CARD_COUNT+extra_index(id)]
+	return "%d.%d"%[cult(id,hero),slot_of(id)]
+
+static func battle_text(id,hero):
+	if legendary(id): return L.BATTLE_LEGENDS[id-LEGEND]
+	if is_extra(id): return D.BATTLE_EXTRA[cult(id,hero)][extra_index(id)]
+	return L.BATTLE_CARDS[cult(id,hero)][slot_of(id)]
+
+static func card_tale(id,hero):
+	if is_extra(id): return D.EXTRA_TALES[cult(id,hero)][extra_index(id)]
+	return L.CARD_TALES[cult(id,hero)][slot_of(id)]
 
 # Native cards keep their save IDs. Guests encode their cult and creature slot.
 static func guest(cult_id,slot):
 	return CARD_COUNT + cult_id*CREATURE_COUNT + slot
 
 static func cult(id,hero):
+	if is_extra(id): return (id-EXTRA)/EXTRA_SIZE
 	return hero if id<CARD_COUNT or legendary(id) else (id-CARD_COUNT)/CREATURE_COUNT
 
+# The upgrade row of a creature. Extra creatures borrow one of the six rows.
 static func slot_of(id):
 	if legendary(id): return [5,2,3][id-LEGEND]
+	if is_extra(id):
+		var index = extra_index(id)
+		return D.EXTRA[(id-EXTRA)/EXTRA_SIZE][index][5] if index<CREATURE_COUNT else index
 	return id if id<CARD_COUNT else (id-CARD_COUNT)%CREATURE_COUNT
 
 static func is_elite(id):
 	return id>=ELITE and id<14
 
 func belongs(id,owner,slot):
-	return not legendary(id) and cult(id,s.hero)==owner and slot_of(id)==slot
+	return not legendary(id) and not is_extra(id) and cult(id,s.hero)==owner and slot_of(id)==slot
+
+func code_of(id):
+	return code(id,s.hero)
+
+func on_field(key):
+	var count = 0
+	for u in s.field:
+		if u and code_of(u.id)==key: count += 1
+	return count
+
+func boosted():
+	return s.field.filter(func(u): return u!=null and u.up).size()
 
 func creatures():
 	var result = []
@@ -77,7 +142,10 @@ func undo():
 	previous = {}
 
 func pack():
-	return s.get("pack",PACK)
+	return s.get("pack",default_pack(s.get("hero",0)))
+
+static func default_pack(_hero):
+	return PACK
 
 func has_relic(id):
 	return id in s.relics and (s.depth==0 or id in s.active)
@@ -170,6 +238,32 @@ func set_legacy(row,id):
 		if secret: s.pack[s.pack.find(6)] = SECRET
 		for i in [3,4,5]: s.levels[i] = int((id==1 and i==5) or (id==2 and i in [3,4]))
 	s.legacy[row] = id
+
+func deck_error(cards):
+	if cards.size()!=DECK_SIZE: return "В колоде должно быть %d карт"%DECK_SIZE
+	for id in cards:
+		if id not in own_cards(s.hero,s.hero in s.unlocked) and not legendary(id) and id not in pack(): return "Чужая карта"
+		if cards.count(id)>MAX_COPIES: return "Не больше %d копий"%MAX_COPIES
+	if cards.count(SECRET)>1: return "Тайное заклинание только одно"
+	var spells = cards.filter(is_spell).size()
+	if spells<1: return "Нужно хотя бы одно заклинание"
+	if spells>MAX_SPELLS: return "Не больше %d заклинаний"%MAX_SPELLS
+	var cheap = cards.filter(func(id): return not is_spell(id) and card(id)[1]==1).size()
+	if cheap<2: return "Нужны два существа за 1@Мана"
+	var kinds = []
+	for id in cards:
+		if not is_spell(id) and id not in kinds: kinds.append(id)
+	if kinds.size()<2: return "Нужны два вида существ"
+	return ""
+
+func can_build():
+	return s.phase=="road" and s.stage==0 and not pending() and not s.get("guide",false)
+
+func set_pack(cards):
+	if not can_build() or deck_error(cards)!="": return false
+	s.pack = cards.duplicate()
+	for id in cards: discover(id)
+	return true
 
 func toggle_secret():
 	if s.phase!="road" or s.stage!=0 or s.hero not in s.unlocked: return
@@ -277,7 +371,7 @@ const PROFILE = {
 }
 
 func discover(id):
-	if is_spell(id): return
+	if id==null or is_spell(id): return
 	var key = guest(s.hero,id) if id<CREATURE_COUNT else id
 	if key not in s.profile.cards: s.profile.cards.append(key)
 
@@ -298,12 +392,15 @@ static func achievements(data):
 		["Милосердие","Пройти кампанию без жертв.",int(0 in p.feats),1],
 		["Охотник","Победить три элиты и босса за кампанию.",int(1 in p.feats),1],
 		["Два облика","Открыть обе формы эволюции.",p.forms.size(),2],
-		["Шесть печатей","Победить за каждый культ.",p.cult_wins.size(),6],
+		["Шесть печатей","Победить за шесть разных культов.",mini(p.cult_wins.size(),SEALS),SEALS],
 		["Истребитель","Победить всех владык Бездны.",p.hunted.size(),ABYSS_BOSSES.size()],
 		["Глубина","Пройти 12 волн за один забег.",mini(data.get("record",0),12),12],
-		["Собиратель","Открыть всех существ.",p.cards.size(),LEGEND+L.LEGENDS.size()-CARD_COUNT],
+		["Собиратель","Открыть всех существ.",p.cards.size(),collection_size()],
 		["Забытое имя","Победить Пожирателя имён.",int(data.get("sixth_win",false)),1]
 	]
+
+static func collection_size():
+	return LEGEND+L.LEGENDS.size()-CARD_COUNT+CREATURE_COUNT*CULT_COUNT
 
 func start(hero):
 	previous = {}
@@ -317,12 +414,44 @@ func start(hero):
 		"profile":s.get("profile",PROFILE.duplicate(true)), "sacrificed":false,
 		"forms":{}, "active":[], "tide":-1,
 		"depth":0, "record":s.get("record",0), "curses":[], "sixth_win":s.get("sixth_win",false),
-		"progress":0, "traits":[0,0,0,0,0,0], "elites":new_elites(),
+		"progress":0, "traits":blank(), "elites":new_elites(), "cards_v":2,
 		"boss":bosses.pick_random(), "cleared":cleared, "trial":0, "relics":[], "visited":[], "hero":hero, "stage":0, "phase":"road", "hp":MAX_HP, "faith":0,
-		"levels":[0,0,0,0,0,0], "history":[], "message":"", "foe":0,
+		"levels":blank(), "history":[], "message":"", "foe":0,
 	}
 	register_run()
 	s.known_legacy = unlocked_legacy()
+
+static func blank():
+	var values = []
+	values.resize(ID_LIMIT)
+	values.fill(0)
+	return values
+
+# Legends moved when three cults joined. Rename them everywhere a run keeps card IDs.
+static func renumber(id):
+	return id+LEGEND-OLD_LEGEND if id is int and id>=OLD_LEGEND and id<OLD_LEGEND+L.LEGENDS.size() else id
+
+static func upgrade_cards(data):
+	if data.get("cards_v",1)>=2: return
+	data.cards_v = 2
+	for key in ["pack","deck","hand","options","visitors","event"]:
+		if data.has(key) and data[key] is Array:
+			data[key] = data[key].map(func(id): return renumber(id))
+	for key in ["signs","forms"]:
+		if data.has(key):
+			var moved = {}
+			for id in data[key]: moved[renumber(id)] = data[key][id]
+			data[key] = moved
+	if data.has("used_signs"): data.used_signs = data.used_signs.map(func(id): return renumber(id))
+	if data.has("field"):
+		for u in data.field:
+			if u: u.id = renumber(u.id)
+	if data.has("last_fallen"): data.last_fallen.id = renumber(data.last_fallen.id)
+	if data.has("profile"): data.profile.cards = data.profile.cards.map(func(id): return renumber(id))
+	for key in ["levels","traits"]:
+		var values = blank()
+		for id in mini(data[key].size(),ID_LIMIT): values[renumber(id)] = data[key][id]
+		data[key] = values
 
 func save_run(path=SAVE):
 	var f = FileAccess.open(path,FileAccess.WRITE)
@@ -363,6 +492,7 @@ func restore(path=SAVE):
 		data.merge({"legacy":[0,0,0], "other_tide":-1, "second_phase":false})
 		data.merge({"victory":false,"signs":{},"region":-1})
 		if data.has("event") and not data.has("sign"): data.sign = data.event[1]%L.SIGNS.size()
+		upgrade_cards(data)
 		s = data
 		if not s.has("profile"):
 			s.profile = PROFILE.duplicate(true)
@@ -382,7 +512,9 @@ func restore(path=SAVE):
 
 func card(id):
 	if legendary(id): return L.LEGENDS[id-LEGEND]
-	return L.SECRET[s.hero] if id==SECRET else L.CARDS[cult(id,s.hero)][slot_of(id)]
+	if is_extra(id): return D.EXTRA[(id-EXTRA)/EXTRA_SIZE][extra_index(id)]
+	var hero = s.get("hero",0)
+	return L.SECRET[hero] if id==SECRET else L.CARDS[cult(id,hero)][slot_of(id)]
 
 func heal(h):
 	s.hp = mini(MAX_HP,s.hp+h)
@@ -397,6 +529,7 @@ func fight(id):
 	s.erase("god_used")
 	s.erase("god_turn")
 	s.erase("last_fallen")
+	s.erase("grave")
 	s.used_signs = []
 	s.fight_hp = s.hp
 	s.pressure_shift = 0
@@ -494,6 +627,7 @@ func custom_draw(cards,prefix):
 			hand.append(units.pop_back() if units else cheap.pop_back())
 		hand.shuffle()
 		result.append_array(hand)
+	result.append_array(spells)
 	result.append_array(cheap)
 	result.append_array(units)
 	result.reverse()
@@ -705,6 +839,9 @@ func summon(index, lane):
 	check()
 
 func creature_effect(id,u,lane,allies,near):
+	if is_extra(id) or cult(id,s.hero)>=6:
+		summon_effect(code_of(id),u,lane,allies,near)
+		return
 	var slot = slot_of(id)
 	match cult(id,s.hero):
 		0:
@@ -748,13 +885,95 @@ func creature_effect(id,u,lane,allies,near):
 				if slot == 2: a.hp += 2
 				if slot == 3: a.atk += 1
 
+func lose_hp(amount):
+	s.hp = maxi(1,s.hp-amount)
+
+func missing_hp():
+	return MAX_HP-s.hp
+
+# Extra cards and the three later cults. Codes: cult.position, see code().
+func summon_effect(key,u,lane,allies,near):
+	var strongest = 0
+	for a in near: strongest = maxi(strongest,a.atk)
+	match key:
+		"0.10": heal(mini(4,s.fallen))
+		"0.12":
+			u.atk += mini(4,s.fallen)
+			u.hp += mini(4,s.fallen)
+		"0.14": s.fallen += 1
+		"1.10": s.enemy -= mini(8,2*s.offerings)
+		"1.12": lose_hp(2)
+		"2.9": if lane!=1: u.atk += 2
+		"2.10": if s.hits[lane]>0: u.hp += 3
+		"2.11":
+			for a in allies: a.atk += 1
+		"2.12":
+			for a in allies:
+				a.atk += 1
+				a.hp += 2
+		"3.9":
+			if lane==1:
+				u.atk += 2
+				u.hp += 2
+		"3.10": u.atk = maxi(u.atk,strongest)
+		"3.11":
+			for a in near:
+				a.atk += 1
+				a.hp += 1
+		"3.12": u.atk += 2*near.size()
+		"3.13": if near: s.enemy -= 2
+		"3.14":
+			if near.size()==2:
+				s.mana += 1
+				for a in near: a.hp += 2
+		"4.9": s.poison += 2
+		"4.12": s.poison += 4
+		"4.13": if s.poison>=3: u.atk += 2
+		"4.14": heal(mini(4,s.poison/2))
+		"5.9": if s.hits[lane]==0: heal(2)
+		"5.11":
+			for i in 3: s.hits[i] = maxi(0,s.hits[i]-1)
+		"5.14": s.enemy -= 2*(3-s.hits.count(0))
+		"6.1": if s.magic: s.mana += 1
+		"6.2": u.atk += mini(4,s.casts)
+		"6.3": s.enemy -= mini(8,2*s.casts)
+		"6.4": if s.magic: s.enemy -= 3
+		"6.9": if s.magic: u.hp += 2
+		"6.11": if s.magic: heal(2)
+		"6.13": s.enemy -= mini(4,s.casts)
+		"6.14":
+			u.atk += mini(4,s.casts)
+			u.hp += mini(4,s.casts)
+		"7.4":
+			if allies.any(func(a): return a.up):
+				u.atk += 2
+				u.hp += 1
+		"7.11": if allies.any(func(a): return a.up): s.mana += 1
+		"7.12": forge(lane,true)
+		"8.1": if s.hp<=12: u.atk += 3
+		"8.3":
+			s.enemy -= 3
+			heal(2)
+		"8.4":
+			heal(1)
+			s.enemy -= 1
+		"8.5": u.atk += mini(4,missing_hp()/4)
+		"8.9": if s.hits[lane]==0: u.atk += 2
+		"8.11":
+			lose_hp(2)
+			for a in allies: a.atk += 2
+		"8.13": if s.hp<=12: heal(3)
+		"8.14": s.enemy -= mini(6,missing_hp()/2)
+
 # Resolve the same values for the preview and the actual cast.
 func spell_effect(id):
 	var allies = 3-s.field.count(null)
 	var pairs = int(s.field[1]!=null)*maxi(0,allies-1)
 	var targets = 3-s.hits.count(0)
-	var effect = {"damage":0,"heal":0,"attack":0,"life":0,"guard":0,"poison":0}
-	if id==SECRET:
+	var effect = {"damage":0,"heal":0,"attack":0,"life":0,"guard":0,"poison":0,"mana":0,"cost":0,"revive":0,"forge":0}
+	if is_extra(id) or s.hero>=6:
+		spell_code(code_of(id),effect,allies,pairs,targets)
+	elif id==SECRET:
 		match s.hero:
 			0: effect.attack = mini(4,s.fallen)
 			1:
@@ -795,9 +1014,14 @@ func spell_effect(id):
 			5:
 				effect.heal = 3 if id==6 else 2
 				effect.damage = 1 if id==6 else 2*targets
+	if s.hero==6:
+		effect.damage += 2
+		effect.attack += 1
+		effect.life += 1
+	effect.damage += 2*on_field("6.12")
 	if has_relic(Relic.TONGUE): effect.damage += 3+4*int(bonded(Relic.TONGUE))
 	if has_relic(Relic.ECHO) and (s.casts==0 or bonded(Relic.ECHO)):
-		for key in effect: effect[key] *= 2
+		for key in ["damage","heal","attack","life","guard","poison","mana"]: effect[key] *= 2
 	if s.tide==Tide.STORM and not s.magic: effect.damage += 7
 	effect.heal = mini(MAX_HP-s.hp,effect.heal)
 	if not allies:
@@ -805,8 +1029,83 @@ func spell_effect(id):
 		effect.life = 0
 	return effect
 
+func spell_code(key,effect,allies,pairs,targets):
+	match key:
+		"0.15": effect.guard = mini(4,s.fallen)
+		"0.16":
+			effect.damage = 4
+			effect.heal = mini(4,s.fallen)
+		"0.17": if s.has("grave") and null in s.field: effect.revive = 3
+		"1.15":
+			effect.cost = 2
+			effect.mana = 3
+		"1.16": effect.damage = mini(9,3*s.offerings)
+		"1.17":
+			effect.attack = 2
+			if s.ritual: effect.life = 2
+		"2.15":
+			effect.attack = 1
+			effect.life = 1
+		"2.16":
+			effect.damage = 2
+			effect.guard = allies
+		"2.17": effect.heal = 4
+		"3.15": effect.attack = 2 if allies==3 else 1
+		"3.16": effect.damage = 3*allies
+		"3.17":
+			effect.attack = pairs
+			effect.life = 2*pairs
+		"4.15": effect.poison = 3
+		"4.16": effect.poison = mini(8,s.poison)
+		"4.17": effect.heal = mini(6,s.poison)
+		"5.15":
+			effect.life = 2
+			effect.heal = 1
+		"5.16": effect.damage = s.hits.max()
+		"5.17": effect.guard = 3
+		"6.6": effect.damage = 4
+		"6.7":
+			effect.heal = 3
+			effect.attack = 1
+			effect.life = 1
+		"6.8": effect.damage = mini(8,2*s.casts)
+		"6.15": effect.mana = 2
+		"6.16": effect.damage = mini(9,5+s.casts)
+		"6.17":
+			effect.guard = 2
+			effect.heal = 1
+		"7.6":
+			effect.attack = 1
+			effect.life = 2
+		"7.7": effect.damage = 4+2*boosted()
+		"7.8": effect.forge = mini(2,allies-boosted())
+		"7.15": effect.attack = 2
+		"7.16":
+			effect.attack = 1
+			effect.life = 3
+		"7.17":
+			effect.heal = 2
+			effect.guard = boosted()
+		"8.6":
+			effect.damage = 2
+			effect.heal = 2
+		"8.7":
+			effect.damage = 2*allies
+			effect.heal = allies
+		"8.8": effect.damage = mini(10,missing_hp())
+		"8.15":
+			effect.cost = 3
+			effect.attack = 2
+		"8.16":
+			effect.damage = 5
+			effect.heal = 2
+		"8.17":
+			effect.guard = 2
+			effect.heal = 1
+
 func spell_summary(id):
 	var e = spell_effect(id)
+	if e.cost and s.hp<=e.cost: return ""
 	var parts = []
 	if e.damage: parts.append("Урон %d"%e.damage)
 	if e.heal: parts.append("Лечение +%d"%e.heal)
@@ -814,6 +1113,10 @@ func spell_summary(id):
 	elif e.life: parts.append("Всем +%d к жизни"%e.life)
 	if e.guard: parts.append("Удары врага −%d"%e.guard)
 	if e.poison: parts.append("Яд +%d"%e.poison)
+	if e.mana: parts.append("Мана +%d"%e.mana)
+	if e.revive: parts.append("%s возвращается"%card(s.grave.id)[0])
+	if e.forge: parts.append("Усиление ×%d"%e.forge)
+	if parts and e.cost: parts.append("Цена · %d жизни"%e.cost)
 	return "  ·  ".join(parts)
 
 func cast(index):
@@ -838,11 +1141,22 @@ func cast(index):
 	s.enemy -= e.damage
 	heal(e.heal)
 	s.poison += e.poison
+	s.mana += e.mana
+	s.hp -= e.cost
 	for i in 3:
 		if e.guard: s.hits[i] = maxi(0,s.hits[i]-e.guard)
 		if s.field[i]:
 			s.field[i].atk += e.attack
 			s.field[i].hp += e.life
+			if code_of(s.field[i].id)=="6.0": s.field[i].atk += 1
+			if code_of(s.field[i].id)=="6.10": s.field[i].atk += 2
+	if e.revive: raise_grave(e.revive)
+	for n in e.forge:
+		for i in 3:
+			if s.field[i] and not s.field[i].up:
+				forge(i,true)
+				break
+	if s.hero==6: s.progress += 1
 	s.message = result
 	check()
 	return true
@@ -859,11 +1173,22 @@ func hold_card(i):
 	s.hold = -1 if s.get("hold",-1)==i else i
 	s.profile["hold_taught"] = true
 
+func boost_cost(u):
+	return 0 if code_of(u.id)=="7.0" else 1
+
 func boost(i):
 	var u = s.field[i]
-	if s.phase != "battle" or not u or u.up or s.mana < 1:
+	if s.phase != "battle" or not u or u.up or s.mana < boost_cost(u):
 		return
 	remember()
+	s.mana -= boost_cost(u)
+	forge(i)
+	s.message = "Существо усилено до конца его жизни."
+	check()
+
+# The boost itself. Spells, gifts and the Steel Giant reuse it without paying mana.
+func forge(i,_free=false):
+	var u = s.field[i]
 	u.atk += boost_attack()
 	u.hp += boost_life(u)
 	u.up = true
@@ -872,15 +1197,38 @@ func boost(i):
 			if a and not is_same(a,u): a.hp += 2
 	if slot_of(u.id)==1 and has_trait(u.id,1): heal(2)
 	if has_relic(Relic.HAMMER): s.enemy -= 3+4*int(bonded(Relic.HAMMER))
-	s.mana -= 1
-	s.message = "Существо усилено до конца его жизни."
-	check()
+	if s.hero==7:
+		u.atk += 1
+		u.hp += 1
+		s.enemy -= 2
+		s.progress += 1
+	s.enemy -= 2*on_field("7.5")
+	match code_of(u.id):
+		"7.1": s.enemy -= 3
+		"7.3": u.atk += 3
+		"7.9": heal(2)
+		"7.13":
+			for j in [i-1,i+1]:
+				if j>=0 and j<3 and s.field[j]: s.field[j].hp += 1
+		"7.14": s.enemy -= 4
+
+# Return the last fallen ally to the free place facing the strongest blow.
+func raise_grave(life):
+	var lane = -1
+	for i in 3:
+		if not s.field[i] and (lane<0 or unguarded(i)>unguarded(lane)): lane = i
+	if lane<0 or not s.has("grave"): return
+	var u = s.grave.duplicate()
+	u.hp = life
+	u.revived = true
+	s.field[lane] = u
+	s.erase("grave")
 
 func offering_mana(id):
 	return 1+int(belongs(id,1,0))+int(great_offering())+int(s.faith>=3)
 
 func offering_damage():
-	return 2+8*int(s.tide==Tide.RAIN)+3*int(s.faith>=3)+4*int(s.hero==1)+3*int(has_relic(Relic.BLOOD))+5*int(bonded(Relic.BLOOD))
+	return 2*on_field("1.14")+2+8*int(s.tide==Tide.RAIN)+3*int(s.faith>=3)+4*int(s.hero==1)+3*int(has_relic(Relic.BLOOD))+5*int(bonded(Relic.BLOOD))
 
 # Preview and activation use the same numbers. An unavailable gift costs nothing.
 func god_limit():
@@ -892,7 +1240,7 @@ func god_left():
 
 func god_power():
 	var p = {"reason":"","result":"","damage":0,"heal":0,"poison":0,"lane":-1,
-		"attack":[0,0,0],"life":[0,0,0],"ward":[0,0,0]}
+		"attack":[0,0,0],"life":[0,0,0],"ward":[0,0,0],"forge":[]}
 	if s.get("phase","")!="battle" or s.faith<8:
 		p.reason = "Дар доступен в бою с 8 рунами."
 	elif god_left()<=0:
@@ -943,6 +1291,19 @@ func god_power():
 				p.reason = "Здоровье полное, ударов нет. Сохраните дар."
 			else:
 				p.result = "Вам +%d здоровья · удары %d / %d / %d"%[p.heal,s.hits[0]-p.ward[0],s.hits[1]-p.ward[1],s.hits[2]-p.ward[2]]
+		6:
+			p.damage = mini(12,4+2*s.casts)
+			p.result = "Врагу %d урона · заклинаний в бою %d"%[p.damage,s.casts]
+		7:
+			for i in 3:
+				if s.field[i] and not s.field[i].up: p.forge.append(i)
+			p.damage = 2*p.forge.size()
+			if p.forge.is_empty(): p.reason = "Нет неусиленных союзников на поле."
+			else: p.result = "Усилено союзников · %d · врагу %d урона"%[p.forge.size(),p.damage]
+		8:
+			p.damage = 6
+			p.heal = clampi(MAX_HP-s.hp,0,6)
+			p.result = "Врагу 6 урона · вам +%d здоровья"%p.heal
 	return p
 
 func invoke_god():
@@ -965,6 +1326,7 @@ func invoke_god():
 	s.hp += p.heal
 	s.poison += p.poison
 	s.enemy -= p.damage
+	for i in p.forge: forge(i,true)
 	s.message = p.result
 	check()
 	return p
@@ -983,8 +1345,13 @@ func offer(i):
 	if has_relic(Relic.VEIL): s.hits[i] = 0
 	if s.frost==i and s.foe!=NAME_EATER: s.frost = -1
 	if s.hero==0: s.last_fallen = u.duplicate()
+	s.grave = u.duplicate()
 	s.field[i] = null
 	s.mana += offering_mana(u.id)
+	match code_of(u.id):
+		"1.9": s.enemy -= 3
+		"1.13": awaken(1)
+	heal(on_field("1.11"))
 	if has_relic(Relic.BREAD): heal(2)
 	if s.hero==1: s.progress += 1
 	if has_relic(Relic.SCALES):
@@ -1052,12 +1419,27 @@ func damage():
 func next_poison():
 	if has_relic(Relic.TOOTH): return s.poison
 	var decay = 4 if s.poison>=6 else (2 if s.poison>=4 else 1)
+	decay = maxi(0,decay-on_field("4.11"))
 	return maxi(0,s.poison-decay)
 
 func incoming(i):
 	var u = s.field[i]
 	if not u: return unguarded(i)
-	return maxi(0,s.hits[i]-2*int(belongs(u.id,2,2))-3*int(form_of(u.id)==Form.GUARDIAN))
+	return maxi(0,s.hits[i]-2*int(belongs(u.id,2,2))-3*int(form_of(u.id)==Form.GUARDIAN)-armor(u))
+
+func armor(u):
+	match code_of(u.id):
+		"5.10","7.10": return 1
+		"7.2": return 2*int(u.up)
+		"6.5": return 2*int(s.magic)
+	return 0
+
+# Healing from the squad's attack: the Vampire's gift and creatures that drink.
+func leech():
+	if s.field.count(null)==3: return 0
+	var amount = on_field("8.0")+2*on_field("8.12")
+	if s.hero==8: amount += 2 if s.hp<=12 else 1
+	return amount
 
 func hero_hit(i):
 	if not s.field[i]: return unguarded(i)
@@ -1076,6 +1458,7 @@ func strike(preview=false):
 			4: s.progress = maxi(s.progress,s.poison)
 	var dealt = damage()
 	s.enemy -= dealt
+	if dealt>0: heal(leech())
 	s.poison = next_poison()
 	if preview and s.enemy<=0: return
 	if not preview and check(): return
@@ -1096,6 +1479,7 @@ func strike(preview=false):
 				if u.hp>0:
 					u.hp += 1
 			if u.hp>0 and belongs(u.id,5,1): u.atk += 2
+			if u.hp>0 and code_of(u.id)=="5.12": s.enemy -= 2
 		if u.hp<=0:
 			s.fallen += 1
 			s.deaths += 1
@@ -1113,6 +1497,20 @@ func strike(preview=false):
 			if belongs(u.id,0,0): s.enemy -= 2
 			for a in s.field:
 				if a and not is_same(a,u) and belongs(a.id,0,2): a.atk += 2
+			match code_of(u.id):
+				"0.11":
+					for a in s.field:
+						if a and not is_same(a,u): a.atk += 2
+				"0.13": s.enemy -= mini(8,2*s.fallen)
+				"4.10": s.poison += 4
+				"8.2": heal(3)
+			for a in s.field:
+				if a and not is_same(a,u) and a.hp>0:
+					match code_of(a.id):
+						"0.9":
+							a.atk += 1
+							a.hp += 1
+						"8.10": heal(2)
 			if s.hero==0:
 				if not s.raised and not u.revived:
 					u.revived = true
@@ -1121,12 +1519,18 @@ func strike(preview=false):
 					if has_relic(Relic.EARTH): u.hp += 1
 					continue
 				s.last_fallen = u.duplicate()
+			s.grave = u.duplicate()
 			s.field[i] = null
 		else:
 			if has_relic(Relic.EARTH): u.hp += 1
 			if s.hero==2:
 				u.hp += 1
 				u.atk += 1
+			match code_of(u.id):
+				"2.13","5.13": heal(1)
+				"2.14":
+					for a in s.field:
+						if a: a.hp += 1
 	s.hp -= lost
 	if preview: return
 	if check(): return
@@ -1143,6 +1547,7 @@ func strike(preview=false):
 
 func check():
 	if s.phase!="battle": return true
+	if s.hero==8: s.progress = maxi(s.progress,missing_hp())
 	if s.stage>=1 and (s.hp<=0 or s.enemy<=0): s.erase("mentor")
 	if s.hp<=0:
 		s.profile.losses += 1
@@ -1208,7 +1613,7 @@ func challenge():
 	heal(MAX_HP)
 
 func can_face_god():
-	return s.phase in ENDINGS and s.depth==0 and s.stage in [4,5] and s.unlocked.size()==L.CULTS.size()
+	return s.phase in ENDINGS and s.depth==0 and s.stage in [4,5] and s.unlocked.size()>=SEALS
 
 func face_god():
 	if not can_face_god(): return
@@ -1324,6 +1729,7 @@ func reward(id,branch=-1,form=Form.AVENGER):
 			grant_trait(id,branch,form)
 	else: return
 	s.phase = "road"
+	offer_loot()
 	if is_elite(s.foe) and available_relics():
 		s.bounty = true
 		draft_relics()
@@ -1338,6 +1744,33 @@ func reward(id,branch=-1,form=Form.AVENGER):
 	if s.legacy[2]==Mode.TEMPEST: roll_tide()
 	if s.stage in [1,3]: open_shop()
 	else: offer_way()
+
+# After each won fight: take one of three cards of your cult into the deck, or pass.
+func loot_pool():
+	var pool = own_cards(s.hero,s.hero in s.unlocked)
+	pool.erase(SECRET)
+	return pool.filter(func(id): return pack().count(id)<MAX_COPIES)
+
+func offer_loot():
+	if s.get("guide",false) or pack().size()>=MAX_PACK: return
+	var pool = loot_pool()
+	# New cards first, then the rest. A spell is offered only while the deck can take one.
+	if pack().filter(is_spell).size()>=MAX_SPELLS: pool = pool.filter(func(id): return not is_spell(id))
+	pool.shuffle()
+	pool.sort_custom(func(a,b): return int(a in pack())<int(b in pack()))
+	if pool.size()<2: return
+	var choice = pool.slice(0,mini(5,pool.size()))
+	choice.shuffle()
+	s.loot = choice.slice(0,3)
+
+func take_loot(id):
+	if s.phase!="road" or not s.has("loot"): return
+	if id in s.loot and pack().size()<MAX_PACK:
+		var cards = pack().duplicate()
+		cards.append(id)
+		s.pack = cards
+		discover(id)
+	s.erase("loot")
 
 func tradable(id):
 	return pack().count(id)>1 or (s.depth>0 and id>=CARD_COUNT and id in pack())
@@ -1365,17 +1798,15 @@ func open_shop(guarantee=false):
 			source = i
 	s.visitors = []
 	if rare: s.visitors.append(legends.pick_random())
-	var cults = range(L.CULTS.size())
-	cults.erase(s.hero)
-	cults.shuffle()
-	for owner in cults.slice(0,2):
-		var slots = range(CREATURE_COUNT)
-		slots.shuffle()
-		for slot in slots:
-			var candidate = guest(owner,slot)
-			if candidate!=source and legal_trade_cost(source,candidate):
-				s.visitors.append(candidate)
-				break
+	# Two creatures of your own cult that the deck lacks, or holds fewest copies of.
+	var kin = range(CREATURE_COUNT).map(func(i): return extra(s.hero,i))
+	kin.shuffle()
+	kin.sort_custom(func(a,b): return pack().count(a)<pack().count(b))
+	for candidate in kin:
+		if s.visitors.size()>=2+int(rare): break
+		if candidate!=source and legal_trade_cost(source,candidate):
+			s.visitors.append(candidate)
+	if s.visitors.is_empty(): s.visitors.append(kin[0] if kin[0]!=source else kin[1])
 	s.visitors.sort_custom(func(a,b): return trade_worth(a)>trade_worth(b))
 	s.event = [source,s.visitors[0],randi_range(0,1)]
 	s.sign = (s.event[1]+s.stage+s.depth)%L.SIGNS.size()
@@ -1389,7 +1820,7 @@ func craft_error(id,op):
 			if not is_spell(id) and pack().count(id)==1 and creatures().size()<=2: return "Оставьте два вида существ"
 			if not is_spell(id) and card(id)[1]==1 and cheap_count()<=2: return "Нужны два существа за 1@Мана"
 		Craft.COPY:
-			if pack().size()>=MAX_PACK: return "Максимум 15 карт"
+			if pack().size()>=MAX_PACK: return "Максимум %d карт"%MAX_PACK
 			if is_spell(id) and pack().filter(is_spell).size()>=3: return "Максимум три заклинания"
 		Craft.SIGN:
 			if is_spell(id): return "Только для существ"
@@ -1410,7 +1841,7 @@ func craft(id,op):
 	return true
 
 func encounter(trade):
-	if s.phase!="road" or not s.has("event") or s.has("draft"): return
+	if s.phase!="road" or not s.has("event") or s.has("draft") or s.has("loot"): return
 	if trade:
 		if not can_swap(s.event[0],s.event[1]): return
 		var cards = pack().duplicate()
@@ -1447,13 +1878,13 @@ func ending(wake):
 		if id not in s.finales: s.finales.append(id)
 
 func pending():
-	return s.has("event") or s.has("draft") or s.has("way")
+	return s.has("loot") or s.has("event") or s.has("draft") or s.has("way")
 
 func available_relics():
 	return range(L.RELICS.size()).filter(func(id): return id not in s.relics)
 
 func take_relic(id):
-	if s.phase!="road" or id not in s.get("draft",[]): return
+	if s.phase!="road" or s.has("loot") or id not in s.get("draft",[]): return
 	collect_relic(id)
 	s.erase("draft")
 	s.erase("bounty")
@@ -1465,7 +1896,7 @@ func most_common():
 	return best
 
 func accept_way(accept,form=Form.AVENGER):
-	if s.phase!="road" or not s.has("way") or s.has("draft"): return
+	if s.phase!="road" or not s.has("way") or s.has("draft") or s.has("loot"): return
 	if accept:
 		var e = L.WAYS[s.way]
 		if s.way==6 and (forge_target()<0 or form not in [0,1]): return

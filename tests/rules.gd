@@ -94,8 +94,10 @@ func _initialize():
 	r.summon(0,0)
 	r.strike()
 	r.reward(-1)
+	r.take_loot(-1)
 	assert(r.s.phase=="reward")
 	r.reward(r.s.options[0])
+	r.take_loot(-1)
 	assert(r.s.has("event"))
 	r.s.event = [0,3,1]
 	r.save_run(TEST_SAVE)

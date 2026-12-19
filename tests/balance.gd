@@ -9,7 +9,7 @@ func _initialize():
 		var wins = 0
 		var reached = 0
 		var finished = 0
-		for h in 6:
+		for h in Run.CULT_COUNT:
 			for n in 100:
 				var r = Run.new()
 				r.start(h)
@@ -29,6 +29,7 @@ func _initialize():
 						assert(s.turn<100)
 					if s.phase=="reward":
 						r.reward(-1 if s.hp<10 else s.options.min())
+						r.take_loot(-1)
 					elif s.phase=="lost": losses[s.stage] += 1
 				if s.phase=="choice":
 					wins += 1

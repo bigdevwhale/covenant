@@ -293,9 +293,20 @@ func altar(c,r,col,lit):
 		if i%4==0: star(c+u,r*0.095,col)
 
 const EMBLEMS = preload("res://art/emblems.png")
+# Emblems of the three later cults (20-22) and the deck mark (23).
+const EMBLEMS2 = preload("res://art/emblems2.png")
 const CHAPTER_ART = preload("res://art/chapters.png")
 
 func badge(id,c,r):
+	if id>=20:
+		var disk = oval(c,r,r)
+		var map = PackedVector2Array()
+		for v in disk:
+			map.append((Vector2((id-20)%2,(id-20)/2)+Vector2(0.5,0.5)+(v-c)*0.42/r)/2.0)
+		draw_circle(c,r+2,Color("100a09"))
+		draw_colored_polygon(disk,Color.WHITE,map,EMBLEMS2)
+		rim(disk,LINE,1.3)
+		return
 	if id>=16:
 		draw_circle(c,r,Color.BLACK)
 		draw_arc(c,r,0,TAU,32,LINE,1.3,true)

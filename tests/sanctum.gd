@@ -71,7 +71,7 @@ func workshop():
 
 func variable_pack():
 	for hero in 6:
-		for n in range(9,16):
+		for n in range(9,Run.MAX_PACK+1):
 			for magic in range(1,4):
 				var r = shop()
 				var s = r.s
@@ -79,7 +79,7 @@ func variable_pack():
 				s.pack = [0,0]+[6,7,6].slice(0,magic)
 				while s.pack.size()<n: s.pack.append(1+randi_range(0,4))
 				if n==9: assert(not r.craft(1,0))
-				if n==15: assert(not r.craft(0,1))
+				if n==Run.MAX_PACK: assert(not r.craft(0,1))
 				if magic==1: assert(not r.craft(6,0))
 				r.encounter(false)
 				r.take_relic(s.draft[0])

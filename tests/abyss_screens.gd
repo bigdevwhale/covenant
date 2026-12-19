@@ -32,6 +32,7 @@ func go():
 	await tap("evolve",0)
 	assert(m.game.evolved(0))
 	m.blessing_time = 0
+	await tap("loot",-1)
 	await tap("exchange",0)
 	await tap("relic",s.draft[0])
 	s.history.append(8)

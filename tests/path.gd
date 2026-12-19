@@ -126,6 +126,7 @@ func path() -> bool:
 		r.check()
 		if stage==4: break
 		r.reward(r.s.options[0])
+		r.take_loot(-1)
 		if r.s.has("event"):
 			r.cycle_trade(0)
 			r.cycle_trade(1)

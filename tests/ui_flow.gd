@@ -9,7 +9,7 @@ func _initialize():
 
 func go():
 	await tap("journal")
-	await tap("memory",8)
+	await tap("memory",99)
 	for i in 6:
 		await tap("seal_cult",i)
 		assert(m.seal_cult==i)

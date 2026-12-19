@@ -6,6 +6,23 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.28.0] - 2026-12-19
+
+- **Three new cults.** The Astrologer gets stronger with every spell. The Smith's boosts give more stats and damage the foe. The Vampire heals when the squad attacks, and heals more at 12 health or less. Each cult has its own god power, secret spell, trial and awakening ending.
+- **More cards.** Each of the nine cults now has twelve creatures and five spells. Every new card has its own artwork.
+- **Deck builder.** Before the first fight, build a 12-card deck from your cult's cards. You can take up to three copies of a card and one to four spells, and you need at least two creatures that cost 1 mana. «Стандартная» restores the starting deck.
+- **Cult loot.** After each won fight, add one of three cards of your cult to the deck, or pass. The deck holds up to 18 cards.
+- **Shop.** The spellcaster now offers creatures of your own cult in place of other cults' guests. Legends can still appear.
+- **Six seals.** The God of Six Seals opens after the trials of any six cults. The journal holds eleven endings, and the collection covers 111 creatures.
+- Runs saved in 0.27 load as before.
+
+<!-- tg
+В «Завете» 0.28.0 три новых культа: Звездочёт, Литейщик и Вампир.
+У каждого культа теперь 12 существ и 5 заклинаний с новыми иллюстрациями.
+Перед забегом собирайте свою колоду, а после каждой победы берите в неё одну из трёх карт культа.
+Лавка теперь предлагает существ вашего культа.
+-->
+
 ## [0.27.0] - 2026-12-18
 
 - **Onslaught.** The run now adapts to how you play. A campaign or Abyss win where you lose at most 1 health raises the Onslaught by one step, up to 4. Losing 5 or more health, or finishing a fight on 14 health or less, lowers it by one step. Each step gives foes after the gates 10% more life. Steps 3 and 4 also add +1 to each hit. The map shows the current step under the foe, and the reward screen tells you when it changes.

@@ -65,6 +65,7 @@ class Trial extends "res://run.gd":
 			if s.phase=="reward":
 				seed(base+s.stage*1000+800)
 				reward(-1 if s.hp<10 else s.options.min())
+				take_loot(-1)
 		assert(s.phase in ["choice","lost"])
 		return s.phase=="choice"
 
@@ -72,9 +73,11 @@ func _initialize():
 	var args = OS.get_cmdline_user_args()
 	var count = int(args[0]) if args else 100
 	for policy in ["guard","elite_sign_power","block","standard","sign","safe","safe_sign","ritual","elite"]:
-		var wins = [0,0,0,0,0,0]
+		var wins = []
+		wins.resize(Sim.L.CULTS.size())
+		wins.fill(0)
 		var sixth = 0
-		for hero in 6:
+		for hero in Sim.L.CULTS.size():
 			for index in count:
 				var r = Trial.new()
 				if r.campaign(hero,index,policy):
@@ -82,5 +85,5 @@ func _initialize():
 					r.ending(false)
 					sixth += int(r.can_challenge())
 		var total = wins.reduce(func(a,b): return a+b)
-		print("%s %s / %d = %.1f%%   %s   sixth %d"%[policy,total,6*count,100.0*total/(6*count),wins,sixth])
+		print("%s %s / %d = %.1f%%   %s   sixth %d"%[policy,total,wins.size()*count,100.0*total/(wins.size()*count),wins,sixth])
 	quit()

@@ -18,7 +18,9 @@ func go():
 	assert(m.overlay=="grid")
 	await tap("close")
 	await tap("prepare")
-	await tap("book")
+	# The builder lists every card: holding one opens its page.
+	m.activate("inspect",0)
+	assert(m.overlay=="book")
 	m.back()
 	assert(m.overlay=="prepare")
 	await tap("close")
@@ -49,6 +51,7 @@ func go():
 	r.check()
 	s.options = [4,1]
 	r.reward(4,0)
+	r.take_loot(-1)
 	var guest = m.Run.LEGEND+1
 	s.visitors = [guest]
 	s.event = [4,guest,1]

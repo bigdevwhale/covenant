@@ -47,6 +47,7 @@ func elite():
 		s.enemy = 0
 		r.check()
 		r.reward(s.options[0],1)
+		r.take_loot(-1)
 		assert(s.has("bounty") and s.draft.size()==3 and same_after_save(r))
 		r.accept_way(false)
 		r.encounter(false)
@@ -94,6 +95,7 @@ func powers():
 	for b in [1,0,0]:
 		r.s.phase = "reward"
 		r.reward(0,b)
+		r.take_loot(-1)
 	assert(r.s.traits[0]==3 and r.s.levels[0]==3)
 	return true
 

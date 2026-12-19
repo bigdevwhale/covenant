@@ -8,6 +8,7 @@ func win(r,lost):
 	r.check()
 	assert(s.phase=="reward")
 	r.reward(s.options[0])
+	r.take_loot(-1)
 	s.phase = "road"
 	for key in ["draft","event","way","shop","bounty"]: s.erase(key)
 

@@ -4,7 +4,7 @@ const Run = preload("res://run.gd")
 const L = preload("res://lore.gd")
 func _initialize():
 	seed(5338)
-	for h in 6:
+	for h in Run.CULT_COUNT:
 		for mode in 3:
 			var wins = 0
 			var woke = 0
@@ -22,6 +22,7 @@ func _initialize():
 						play_turn(r,mode)
 					if s.phase=="reward":
 						r.reward(-1 if s.hp<10 else s.options.min())
+						r.take_loot(-1)
 				if s.phase=="choice":
 					wins += 1
 					hp += s.hp
@@ -32,6 +33,11 @@ func _initialize():
 
 static func play_turn(r,mode):
 	var s = r.s
+	# A long fight means the foe out-heals the squad: spells break that first.
+	if s.turn>30:
+		for i in s.hand.size():
+			if Run.is_spell(s.hand[i]): r.cast(i)
+			if s.phase!="battle": return
 	for attempt in 6:
 		if s.phase!="battle": return
 		if mode==1 and not s.ritual and s.faith<8:

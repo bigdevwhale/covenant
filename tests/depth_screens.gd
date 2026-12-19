@@ -36,11 +36,13 @@ func go():
 	await tap("gallery",-1)
 	await tap("specimen",m.Run.guest(3,4))
 	await shot("gallery18")
-	await tap("gallery",4)
+	await tap("gallery",7)
 	await shot("locked18")
-	await tap("gallery",5)
+	m.gallery_page = 17
+	await tap("gallery",18)
 	r.discover(m.Run.LEGEND+1)
-	await tap("gallery",6)
+	m.gallery_page = 17
+	await tap("gallery",18)
 	await shot("legend18")
 	m.back()
 	assert(m.overlay=="journal")
@@ -56,6 +58,7 @@ func go():
 	await tap("evolve",0)
 	assert(r.form_of(0)==m.Run.Form.GUARDIAN)
 	m.blessing_time = 0
+	await tap("loot",-1)
 	await tap("exchange",0)
 	await tap("relic",s.draft[0])
 	s.wave_paths = [19]

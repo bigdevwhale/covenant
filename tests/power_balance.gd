@@ -88,6 +88,7 @@ class Trial extends "res://run.gd":
 			if s.phase=="reward":
 				seed(base_seed+s.stage*1000+800)
 				reward(-1 if s.hp<10 else s.options.min())
+				take_loot(-1)
 		assert(s.phase in ["choice","lost"])
 		return [int(s.phase=="choice"),s.stage+1,s.faith,first_eight,first_used,uses,turns,s.hp]
 

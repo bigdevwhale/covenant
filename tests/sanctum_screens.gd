@@ -57,7 +57,7 @@ func go():
 	await tap("pause")
 	await tap("journal")
 	await shot("journal20")
-	await tap("memory",8)
+	await tap("memory",99)
 	await shot("fate20")
 	m.back()
 	m.back()

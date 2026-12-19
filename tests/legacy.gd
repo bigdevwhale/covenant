@@ -59,6 +59,7 @@ func loadouts():
 					r.check()
 					var gift = s.options[0]
 					r.reward(gift)
+					r.take_loot(-1)
 					r.encounter(false)
 					r.take_relic(s.draft[0])
 					assert((s.tide>=0)==(mode==2))
@@ -70,6 +71,7 @@ func loadouts():
 					r.check()
 					assert(s.options[0]==gift)
 					r.reward(gift,-1,1)
+					r.take_loot(-1)
 					assert(r.form_of(gift)==Run.Form.GUARDIAN)
 	assert(restore_run(r).s==r.s)
 	return true
@@ -96,6 +98,7 @@ func abyss():
 	s.tide = Run.Tide.WINGS
 	assert(r.power(u)==maxi(0,u.atk-2))
 	s.tide = Run.Tide.FORGE
+	s.region = -1
 	var hp = u.hp
 	var atk = u.atk
 	r.boost(1)
@@ -133,7 +136,7 @@ func rooms():
 	s.sun = true
 	var loaded = restore_run(r)
 	loaded.accept_way(true)
-	assert(loaded.s.levels==[5,3,3,3,3,3])
+	assert(loaded.s.levels.slice(0,6)==[5,3,3,3,3,3])
 	r.accept_way(false)
 	s.way = 9
 	r.accept_way(true)
