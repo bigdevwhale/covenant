@@ -865,6 +865,12 @@ func card_figure(id,c,d,tint=Color.WHITE):
 		if is_evolved(id):
 			draw_arc(c,rad*1.07,0,TAU,64,Color("ffe1ad"),1.4,true)
 			star(c+Vector2.UP*rad,d*0.08,TEXT)
+	elif card_sheet(id) and not Run.is_spell(id):
+		# New creatures stand on the board as paper figures, like the older ones.
+		var row = 3+owner if Run.is_extra(id) else owner-6
+		var cell = CUTOUTS.get_size()/Vector2(6,12)
+		var src = Rect2(Vector2(card_sheet(id)[1],row)*cell,cell)
+		draw_texture_rect_region(CUTOUTS,Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d),src,tint)
 	elif card_sheet(id):
 		var disk = oval(c,d*0.47,d*0.47)
 		portrait(Rect2(c-Vector2.ONE*d/2,Vector2.ONE*d),disk,id,false,tint.a)
@@ -1076,6 +1082,8 @@ const DECKS = [preload("res://art/deck0.png"),preload("res://art/deck1.png"),pre
 	preload("res://art/deck3.png"),preload("res://art/deck4.png"),preload("res://art/deck5.png"),
 	preload("res://art/deck6.png"),preload("res://art/deck7.png"),preload("res://art/deck8.png")]
 const BASES = [preload("res://art/base6.png"),preload("res://art/base7.png"),preload("res://art/base8.png")]
+# Cut-out figures of the creatures above: rows base6-8 then deck0-8, six columns.
+const CUTOUTS = preload("res://art/figures9.png")
 
 static func cult_badge(i):
 	return i+8 if i<6 else 20+i-6

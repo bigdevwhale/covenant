@@ -45,9 +45,9 @@ func relics() -> bool:
 	assert(r.s.poison==2 and r.s.enemy==78)
 	r = setup([R.RING,R.BONES,R.THREAD,R.COAL])
 	r.summon(0,0)
-	assert(r.s.field[0].atk==4 and r.s.field[0].hp==7 and r.s.enemy==78)
+	assert(r.s.field[0].atk==4 and r.s.field[0].hp==8 and r.s.enemy==78)
 	r.summon(1,1)
-	assert(r.s.field[0].atk==8 and r.s.field[1].hp==2)
+	assert(r.s.field[0].atk==8 and r.s.field[1].hp==3)
 	r = setup([R.CROWN,R.MIRROR,R.WOLF,R.OATH])
 	r.s.hp = 12
 	r.summon(2,1)

@@ -27,7 +27,7 @@ func _initialize():
 		r.summon(1,1)
 		assert(s.field[0].atk==[3,2,1,3,1,3][h])
 		assert(s.field[1].atk==[2,5,3,3,2,2][h])
-		assert(s.field[1].hp==[7,2,5,4,7,7][h])
+		assert(s.field[1].hp==[6,2,5,5,7,7][h])
 		assert(s.mana==(10 if h in [1,3] else 9))
 		assert(s.enemy==(47 if h==1 else 50))
 		assert(s.poison==(5 if h==4 else 0))

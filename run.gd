@@ -820,6 +820,7 @@ func summon(index, lane):
 		for a in near:
 			a.atk += 1
 			u.atk += 1
+			u.hp += 1
 	if s.hero==4: s.poison += 2
 	if legendary(id):
 		match id-LEGEND:
@@ -953,7 +954,7 @@ func summon_effect(key,u,lane,allies,near):
 		"8.1": if s.hp<=12: u.atk += 3
 		"8.3":
 			s.enemy -= 3
-			heal(2)
+			heal(1)
 		"8.4":
 			heal(1)
 			s.enemy -= 1
@@ -1015,9 +1016,9 @@ func spell_effect(id):
 				effect.heal = 3 if id==6 else 2
 				effect.damage = 1 if id==6 else 2*targets
 	if s.hero==6:
-		effect.damage += 2
+		effect.damage += 3
 		effect.attack += 1
-		effect.life += 1
+		effect.life += 2
 	effect.damage += 2*on_field("6.12")
 	if has_relic(Relic.TONGUE): effect.damage += 3+4*int(bonded(Relic.TONGUE))
 	if has_relic(Relic.ECHO) and (s.casts==0 or bonded(Relic.ECHO)):
@@ -1063,9 +1064,9 @@ func spell_code(key,effect,allies,pairs,targets):
 			effect.heal = 1
 		"5.16": effect.damage = s.hits.max()
 		"5.17": effect.guard = 3
-		"6.6": effect.damage = 4
+		"6.6": effect.damage = 5
 		"6.7":
-			effect.heal = 3
+			effect.heal = 1
 			effect.attack = 1
 			effect.life = 1
 		"6.8": effect.damage = mini(8,2*s.casts)
@@ -1438,7 +1439,7 @@ func armor(u):
 func leech():
 	if s.field.count(null)==3: return 0
 	var amount = on_field("8.0")+2*on_field("8.12")
-	if s.hero==8: amount += 2 if s.hp<=12 else 1
+	if s.hero==8: amount += 2 if s.hp<=8 else 1
 	return amount
 
 func hero_hit(i):

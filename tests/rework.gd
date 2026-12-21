@@ -81,8 +81,8 @@ func powers():
 				r.boost(0)
 				assert(s.hp==12)
 				r.strike()
-				assert(s.enemy==11)
-			2: assert(s.field[1].atk==4 and s.field[1].hp==5)
+				assert(s.enemy==12)
+			2: assert(s.field[1].atk==3 and s.field[1].hp==5)
 			3: assert(s.enemy==19 and s.mana==9)
 			4: assert(s.hp==12 and s.poison==2)
 			5:
@@ -155,7 +155,7 @@ func progression():
 		var before = s.duplicate(true)
 		assert(run.cast(2))
 		match h:
-			0: assert(s.field[0].atk==4)
+			0: assert(s.field[0].atk==3)
 			1: assert(s.enemy==17 and s.hp==16)
 			2: assert(s.field[0].hp==5)
 			3: assert(s.field[0].atk==5)

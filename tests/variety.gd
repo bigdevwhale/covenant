@@ -40,14 +40,14 @@ func relics():
 	s.poison = 1
 	s.hand = [0,0,0]
 	r.summon(0,0)
-	assert(r.damage()==5)
+	assert(r.damage()==3)
 	r.summon(1,1)
 	r.summon(2,2)
 	before = s.duplicate(true)
 	assert(r.offering_damage()==5 and r.offering_mana(0)==2)
 	r.offer(0)
 	assert(s.hp==22 and s.mana==5 and s.enemy==16 and s.faith==4)
-	assert(s.hits==[0,0,0] and r.damage()==13 and r.exposed_damage()==0)
+	assert(s.hits==[0,0,0] and r.damage()==9 and r.exposed_damage()==0)
 	r.undo()
 	assert(s==before)
 	s.hp = 2

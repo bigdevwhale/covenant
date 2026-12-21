@@ -73,7 +73,7 @@ func effects():
 	var atk = s.field[0].atk
 	var enemy = s.enemy
 	assert(r.cast(1))
-	assert(s.field[0].atk==atk+2 and enemy-s.enemy==6 and s.progress==1)
+	assert(s.field[0].atk==atk+2 and enemy-s.enemy==8 and s.progress==1)
 	# Smith: boosting pays out, the copper beetle boosts for free.
 	r = battle(7)
 	s = r.s
@@ -88,6 +88,7 @@ func effects():
 	s = r.s
 	s.hits = [0,0,0]
 	s.hand = [0,4,1]
+	s.hp = 8
 	r.summon(0,0)
 	var hp = s.hp
 	r.strike()

@@ -6,6 +6,21 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.29.0] - 2026-12-21
+
+- **Figures on the board.** The creatures of the three new cults and every extra cult card now stand on the board as full paper figures, like the older cards, instead of round medallions. All 72 figures are newly drawn.
+- **Balance.** Cults now win between a third and a half of runs instead of a fifth to two thirds.
+- **Necromancer.** Skeleton has 1 attack, Mourner 2 attack. Lich, Ferryman and Bone Serpent lose 1 point each.
+- **Vampire.** The gift heals 2 only at 8 health or less (was 12). The Count heals 1. Bat and Bride of the Night lose 1 point each.
+- **Astrologer.** Each spell gives the squad +1 attack and +2 health and deals 3 more damage. Starfall deals 5 damage. Moonlight costs 1 and heals 1. Firefly, Falling Star, Moon Cat, Apprentice and Clock Keeper are stronger.
+- **Puppeteer.** A new puppet also gains +1 health per neighbour. Jester and Puppet King get +1 health.
+
+<!-- tg
+В «Завете» 0.29.0 существа новых культов стоят на поле настоящими бумажными фигурами, как и старые карты. Все 72 фигуры нарисованы заново.
+Культы стали ровнее по силе: Некромант и Вампир слабее, Звездочёт и Кукловод сильнее.
+Дар Звездочёта теперь даёт отряду +1 к силе и +2 к жизни и наносит врагу 3 урона, а Вампир лечит на 2 только при 8 жизни или меньше.
+-->
+
 ## [0.28.0] - 2026-12-19
 
 - **Three new cults.** The Astrologer gets stronger with every spell. The Smith's boosts give more stats and damage the foe. The Vampire heals when the squad attacks, and heals more at 12 health or less. Each cult has its own god power, secret spell, trial and awakening ending.
