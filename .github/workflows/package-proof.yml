@@ -1,0 +1,56 @@
+name: Package registration proof
+
+# Builds the APK that proves to Play Console that com.covenant.game is ours:
+# the snippet from Android developer verification → Package names → Upload APK
+# goes into assets/adi-registration.properties of the published Covenant.apk, signed again with the release key.
+# Nothing is published; the APK is a short-lived workflow artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      snippet:
+        description: 'Snippet from Play Console (Register package name → Upload APK)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: Sign the proof APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SNIPPET: ${{ github.event.inputs.snippet }}
+      GH_TOKEN: ${{ github.token }}
+      CERT: 6bbf452062e8367b7b0e366fe7913be03fa89e569e1fbbd948951ebea5aad559
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+    steps:
+      - name: Put the snippet into the latest release APK
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ]; then echo "::error::No signing secrets set."; exit 1; fi
+          gh release download -R "$GITHUB_REPOSITORY" -p Covenant.apk
+          mkdir assets
+          printf '%s\n' "$SNIPPET" > assets/adi-registration.properties
+          zip -q Covenant.apk assets/adi-registration.properties
+
+      - name: Sign and check
+        run: |
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          "$TOOLS/zipalign" -P 16 -f 4 Covenant.apk Covenant-registration-proof.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$SIGNING_KEY_ALIAS" \
+            --ks-pass env:SIGNING_STORE_PASSWORD Covenant-registration-proof.apk
+          rm -f "$RUNNER_TEMP/release.jks"
+          "$TOOLS/apksigner" verify --print-certs Covenant-registration-proof.apk | tee certs.txt
+          grep -qi "$CERT" certs.txt || { echo "::error::Signed with a different key than the releases."; exit 1; }
+          unzip -p Covenant-registration-proof.apk assets/adi-registration.properties | diff - assets/adi-registration.properties
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Covenant-registration-proof
+          path: Covenant-registration-proof.apk
+          retention-days: 3
+          if-no-files-found: error

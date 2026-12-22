@@ -54,7 +54,9 @@ godot --path . --resolution 432x936 -s tests/ui_audit.gd        # снимки �
 godot --headless --path . --export-debug Android build/covenant.apk
 ```
 
-Полный список проверок и история версий находятся в [docs/DEVLOG.ru.md](docs/DEVLOG.ru.md). Идентификатор пакета: `com.covenant.game`. Тег `v*` запускает сборку подписанного APK в GitHub Actions и публикует выпуск с заметками из `CHANGELOG.md`.
+Для экспорта в Android нужен шаблон сборки в `android/build` (Проект → Установить шаблон сборки Android). После установки запустите `python tools/android_api36.py`, чтобы поднять его до API 36.
+
+Полный список проверок и история версий находятся в [docs/DEVLOG.ru.md](docs/DEVLOG.ru.md). Идентификатор пакета: `com.covenant.game`. Тег `v*` запускает сборку подписанного APK и AAB для Google Play в GitHub Actions и публикует выпуск с заметками из `CHANGELOG.md`.
 
 ## Лицензия
 

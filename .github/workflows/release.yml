@@ -8,15 +8,19 @@ on:
       version:
         description: 'Version name (e.g. 1.0.1) – creates tag v<version>'
         required: true
+      publish:
+        description: 'Publish the GitHub release (off: only build, the files stay in the run artifacts)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
   release:
-    name: Build signed release APK
+    name: Build signed release APK and AAB
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       GODOT_VERSION: 4.5.1
       SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
@@ -88,6 +92,14 @@ jobs:
       - name: Import the project
         run: timeout 900 "$GODOT" --headless --path . --import || true
 
+      - name: Android build template, raised to API 36
+        run: |
+          mkdir -p android/build
+          unzip -q ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/android_source.zip -d android/build
+          printf '%s.stable' "$GODOT_VERSION" > android/.build_version
+          touch android/build/.gdignore
+          python3 tools/android_api36.py
+
       - name: Battle rules
         run: |
           timeout 600 "$GODOT" --headless --path . -s tests/rules.gd --quit-after 2 | tee /tmp/rules.log
@@ -105,6 +117,24 @@ jobs:
             timeout 1200 "$GODOT" --headless --path . --export-debug "Android" dist/Covenant.apk
           fi
           test -s dist/Covenant.apk
+          # Google Play takes only target API 36; the AAB below comes from the same preset
+          aapt2=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging dist/Covenant.apk > /tmp/badging.txt
+          grep -E "^package|targetSdkVersion" /tmp/badging.txt
+          grep -q "targetSdkVersion:'36'" /tmp/badging.txt
+          ls -la dist
+
+      - name: Export the AAB for Google Play
+        if: env.SIGNING_KEYSTORE_BASE64 != ''
+        run: |
+          AAB="dist/Covenant-v${{ steps.v.outputs.name }}.aab"
+          sed -i 's/^gradle_build\/export_format=.*/gradle_build\/export_format=1/' export_presets.cfg
+          grep -q '^gradle_build/export_format=1' export_presets.cfg
+          timeout 1200 "$GODOT" --headless --path . --export-release "Android" "$AAB"
+          test -s "$AAB"
+          # signed with the same key as every release APK
+          keytool -printcert -jarfile "$AAB" | tee /tmp/cert.txt | grep -E "Owner|SHA256:"
+          grep -qi "6B:BF:45:20:62:E8:36:7B:7B:0E:36:6F:E7:91:3B:E0:3F:A8:9E:56:9E:1F:BB:D9:48:95:1E:BE:A5:AA:D5:59" /tmp/cert.txt
           ls -la dist
 
       - name: Release notes from CHANGELOG.md
@@ -113,10 +143,23 @@ jobs:
           [ -s dist/notes.md ] || echo "Covenant ${{ steps.v.outputs.name }}" > dist/notes.md
           cat dist/notes.md
 
+      - name: Keep the files of a build that is not published
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish
+        uses: actions/upload-artifact@v4
+        with:
+          name: Covenant-v${{ steps.v.outputs.name }}-play
+          path: dist/*.aab
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
       - name: Publish GitHub release
+        if: github.event_name == 'push' || inputs.publish
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.name }}
           name: Covenant v${{ steps.v.outputs.name }}
           body_path: dist/notes.md
-          files: dist/Covenant.apk
+          files: |
+            dist/Covenant.apk
+            dist/*.aab
