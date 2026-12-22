@@ -3,6 +3,7 @@ extends "res://folio.gd"
 const L = preload("res://lore.gd")
 const D = preload("res://deck.gd")
 const Run = preload("res://run.gd")
+const Music = preload("res://music.gd")
 const FONT = preload("res://art/Kurale-Regular.ttf")
 const PRINTS = preload("res://art/prologue.png")
 const ARENA = preload("res://art/arena.png")
@@ -21,6 +22,7 @@ const TAGS = [
 ]
 var game = Run.new()
 var save_path = Run.SAVE
+var audio_path = "user://audio.cfg"
 var s: Dictionary
 var menu = true
 var journal_page = -1
@@ -74,6 +76,8 @@ var attack_from = []
 var impact = []
 var impact_time = 0.0
 var sound_on = true
+var music_on = true
+var music = Music.new()
 var player = AudioStreamPlayer.new()
 var tones = []
 
@@ -90,6 +94,7 @@ func _ready():
 	material = palette
 	add_child(air)
 	add_child(effects)
+	add_child(music)
 	air.stream = preload("res://art/vault.wav")
 	air.volume_db = -12
 	effects.volume_db = -5
@@ -112,10 +117,13 @@ func _ready():
 	sky.material.shader = preload("res://art/vellum.gdshader")
 	add_child(sky)
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if FileAccess.file_exists("user://audio.cfg"):
+	music_on = music_on and sound_on
+	if FileAccess.file_exists(audio_path):
 		var settings = ConfigFile.new()
-		if settings.load("user://audio.cfg")==OK:
+		if settings.load(audio_path)==OK:
 			sound_on = sound_on and settings.get_value("audio","sound",true)
+			# Without a choice of its own the music follows the sound.
+			music_on = music_on and settings.get_value("audio","music",sound_on)
 	resume = game.restore(save_path)
 	if resume:
 		s = game.s
@@ -142,7 +150,9 @@ func _process(delta):
 	if overlay in ["gift","book_gift"]:
 		if pinned_tip=="" and hovered_tip=="": gift_time += delta
 	else: gift_time = 0.0
-	if sound_on and not menu and s.phase=="battle" and overlay=="":
+	music.step(delta,Music.track(menu,s) if music_on else "",overlay!="")
+	# The hall's drone changes pitch with the foe and would clash with the music.
+	if sound_on and not music_on and not menu and s.phase=="battle" and overlay=="":
 		if not air.playing:
 			air.pitch_scale = [1.0,0.84,0.74,1.19,1.12,0.68,1.26,0.61,0.76,1.15,0.91,1.07,0.79,1.22,0.65,0.88,1.04,1.29,0.54,0.72,1.08,1.32,1.17,0.78,1.27,0.53][s.foe]
 			air.play()
@@ -156,6 +166,12 @@ func _process(delta):
 	flash = maxf(0,flash-delta)
 	impact_time = maxf(0,impact_time-delta)
 	queue_redraw()
+
+func save_audio():
+	var settings = ConfigFile.new()
+	settings.set_value("audio","sound",sound_on)
+	settings.set_value("audio","music",music_on)
+	settings.save(audio_path)
 
 func _exit_tree():
 	air.stop()
@@ -504,10 +520,11 @@ func activate(action, arg=0):
 		"close": close_panel()
 		"sound":
 			sound_on = not sound_on
-			var settings = ConfigFile.new()
-			settings.set_value("audio","sound",sound_on)
-			settings.save("user://audio.cfg")
+			save_audio()
 			if not sound_on: effects.stop()
+		"music":
+			music_on = not music_on
+			save_audio()
 		"fight":
 			game.fight(arg)
 			tone = 1
@@ -596,7 +613,7 @@ func activate(action, arg=0):
 			else:
 				start_deal(keep)
 				if second_lesson():
-					lesson_note = "Урон врагу — %d. Ты цел. Карты и мана обновились."%[enemy_before-s.enemy]
+					lesson_note = "Урон врагу — %d. Вы целы. Карты и мана обновились."%[enemy_before-s.enemy]
 					lesson_since = clock
 					for f in card_motion.arrivals.values(): f.start += 0.36
 			if sound_on:
@@ -664,20 +681,46 @@ func label(t,x,y,fs=22,c=TEXT,limit=2000):
 		draw_string(FONT,pos+Vector2(1,2),str(t),HORIZONTAL_ALIGNMENT_CENTER,limit,fs,Color("000000cf"))
 	draw_string(FONT,pos,str(t),HORIZONTAL_ALIGNMENT_CENTER,limit,fs,c)
 
+func text_width(t,fs):
+	return FONT.get_string_size(t,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+
+func wrap_line(t,width,fs):
+	var lines = []
+	var line = ""
+	for word in t.split(" "):
+		var test = (line+" "+word).strip_edges()
+		if line!="" and text_width(test,fs)>width:
+			lines.append(line)
+			line = word
+		else: line = test
+	lines.append(line)
+	return lines
+
+# A short last line is evened out by narrowing the paragraph, never by adding lines.
+var wrap_cache = {}
+
+func wrap_text(t,width,fs):
+	var key = [t,width,fs]
+	if wrap_cache.has(key): return wrap_cache[key]
+	if wrap_cache.size()>500: wrap_cache.clear()
+	var lines = []
+	for paragraph in t.split("\n"):
+		var best = wrap_line(paragraph,width,fs)
+		var room = width
+		while best.size()>1 and text_width(best[-1],fs)<width*0.4 and room>width*0.6:
+			room -= width*0.03
+			var tighter = wrap_line(paragraph,room,fs)
+			if tighter.size()>best.size(): break
+			best = tighter
+		lines.append_array(best)
+	wrap_cache[key] = lines
+	return lines
+
 func para(t,x,y,w,fs=21,c=TEXT):
 	if "@" in t:
 		terms(t,x,y,w,fs*3,fs,c)
 		return
-	var lines = []
-	for paragraph in t.split("\n"):
-		var line = ""
-		for word in paragraph.split(" "):
-			var test = (line+" "+word).strip_edges()
-			if FONT.get_string_size(test,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>w:
-				lines.append(line)
-				line = word
-			else: line = test
-		lines.append(line)
+	var lines = wrap_text(t,w,fs)
 	for i in lines.size():
 		label(lines[i],x,y+(i-(lines.size()-1)*0.5)*fs*1.19,fs,c,w)
 
@@ -690,7 +733,7 @@ func hit(r, action, arg=0):
 
 const TROPHIES = [14,15,2,2,3,5,6,8]
 const TREASURE = ["", "Первому призванному за бой +1@Сила", "Вам +7@Лечение", "Всем новым существам +1@Жизнь", "+2@Руна к пробуждению", "+1@Мана в начале каждого боя", "Вам +9@Лечение", ""]
-const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":14,"start":14,"continue":0,"help":0,"menu":0,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"inspect":3,"pause":14}
+const BUTTON_SIGNS = {"practice":1,"book":4,"learn":0,"fight":1,"new":2,"start":2,"continue":1,"help":0,"legacy":7,"strike":1,"offer":6,"confirm_offer":6,"boost":5,"inspect":4,"pause":14}
 
 # One line that may carry @stat tokens, without a leading badge.
 func note_line(t,x,y,fs,col,width):
@@ -782,25 +825,16 @@ func ink_lines(t,x,y,width,height,fs,ink=NIGHT):
 	if "@" in t:
 		terms(t,x,y,width,height,fs,ink)
 		return
-	var lines = []
-	while fs>13:
-		lines.clear()
-		for paragraph in t.split("\n"):
-			var line = ""
-			for word in paragraph.split(" "):
-				var test = (line+" "+word).strip_edges()
-				if FONT.get_string_size(test,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>width:
-					lines.append(line)
-					line = word
-				else: line = test
-			lines.append(line)
-		if lines.size()*fs*1.17<=height: break
-		fs-=1
+	var lines = wrap_text(t,width,fs)
+	while fs>13 and lines.size()*fs*1.17>height:
+		fs -= 1
+		lines = wrap_text(t,width,fs)
 	for i in lines.size():
 		var base = y+(i-(lines.size()-1)*0.5)*fs*1.17+(FONT.get_ascent(fs)-FONT.get_descent(fs))*0.5
 		draw_string(FONT,Vector2(x-width/2,base),lines[i],HORIZONTAL_ALIGNMENT_CENTER,width,fs,ink)
 
-func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50):
+# Primary is red and moves the game on. Picked marks the open tab or the chosen option.
+func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50,picked=false):
 	var r = Rect2(x-w/2,y-h/2,w,h)
 	var over = enabled and hit(r,action,arg)
 	var fs = (35 if primary else 31) if phone else (23 if primary else 20)
@@ -809,9 +843,10 @@ func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50):
 	var icon = BUTTON_SIGNS.get(action,-1)
 	if action=="close" and t=="Продолжить": icon = 1
 	if action=="sound": icon = 16 if sound_on else 17
+	if action=="music": icon = 18 if music_on else 19
 	if action=="reward": icon = 6 if arg<0 else 7
-	if action=="page": icon = 0 if arg>=0 else 4
-	if action=="journal": icon = 0
+	if t=="Открыть книгу": icon = 0
+	if action=="journal": icon = 15
 	if action=="feats": icon = 14
 	if action=="gallery" and arg==-1: icon = 4
 	if action=="gift": icon = cult_badge(chosen)
@@ -820,15 +855,15 @@ func btn(t,x,y,w,action,arg=0,primary=false,enabled=true,h=50):
 	if action=="end": icon = 3 if arg==1 else 14
 	if action=="exchange" and arg==1: icon = 4
 	var room = w-FONT.get_string_size(t,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
-	if room<h*1.24 or w<h*2.45: icon = -1
+	if room<h*(1.0 if action in ["sound","music"] else 1.24) or w<h*2.45: icon = -1
 	var space = (room-(fs*1.95 if icon>=0 else 0.0))/h
 	if not primary:
 		var col = (TEXT if over else GOLD) if enabled else Color("ad9986")
 		var face = r.grow(-3)
 		var frame = cut(face,h*0.19)
 		stain(cut(Rect2(face.position+Vector2(1,3),face.size),h*0.19),Color("050b16"))
-		stain(frame,Color("354e6a") if over else (INK if enabled else NIGHT))
-		rim(frame,col if over else (LINE if enabled else Color("465467")),1.7)
+		stain(frame,Color("354e6a") if over else (Color("4a2d1f") if picked else (INK if enabled else NIGHT)))
+		rim(frame,GOLD if picked else (col if over else (LINE if enabled else Color("465467"))),2.6 if picked else 1.7)
 		if icon>=0 and enabled: caption(icon,t,x,y,fs,col,w-h*0.61)
 		else: label(t,x,y,fs,col,w-h*0.55)
 		return
@@ -918,13 +953,17 @@ func beast(id,r,foe=false):
 	rim(path,STOCK,clampf(d*0.031,2,6))
 	rim(cut(r.grow(-2),d*0.048),Color(hue,0.7),1.25)
 
-func card_plaque(r,id,y,h):
+func card_plaque(r,id,y,h,size_name=0,rows=1):
 	var color = MAGIC if Run.is_spell(id) else Color(L.CULTS[Run.cult(id,chosen)][2])
 	var panel = Rect2(r.position.x+3,y-h/2,r.size.x-6,h)
 	var shape = cut(panel,h*0.26)
 	stain(shape,NIGHT.lerp(color,0.19))
 	rim(shape,Color(color,0.76),1.5)
-	label(card_data(id)[0],r.get_center().x,y,h*0.69,TEXT,r.size.x-24)
+	var title = card_data(id)[0]
+	if size_name==0: label(title,r.get_center().x,y,h*0.69,TEXT,r.size.x-24)
+	else:
+		var lines = wrap_line(title,r.size.x-18,size_name) if rows>1 else [title]
+		for i in lines.size(): label(lines[i],r.get_center().x,y+(i-(lines.size()-1)*0.5)*size_name*1.02,size_name,TEXT,r.size.x-14)
 	for side in [-1,1]:
 		gem(r.get_center().x+side*(r.size.x/2-8),y,3.8,GOLD)
 
@@ -1317,7 +1356,7 @@ func gift_popup():
 	ink_lines(L.CULTS[chosen][4],x,y-h*0.025,w-68,h*0.156,30 if phone else 20,TEXT)
 	caption(1,"Пример в бою",x,y+h*0.105,32 if phone else 21,GOLD,w-70)
 	chronicle(gift[5],x,y+h*0.267,w-56,h*0.225,29 if phone else 20)
-	btn("К картам" if overlay=="book_gift" else "К выбору культа",x,y+h*0.435,w*0.79,"return_gift",0,true,true,92 if phone else 56)
+	btn("К картам" if overlay=="book_gift" else "К выбору культа",x,y+h*0.435,w*0.79,"return_gift",0,false,true,92 if phone else 56)
 
 func hero_health(x,y,scale_factor):
 	var c = Vector2(x,y-8*scale_factor)
@@ -1381,7 +1420,8 @@ const ACTION_HINTS = {
 	"pause":"Открыть меню и настройки звука.",
 	"undo":"Отменить последнее действие этого хода.",
 	"strike":"Атаковать и завершить ход. Число показывает общий урон врагу.",
-	"help":"Открыть правила боя."
+	"help":"Открыть правила боя.",
+	"music":"Включить или выключить музыку."
 }
 
 func press_icon(p):
@@ -1439,6 +1479,7 @@ func control_icon(action,c,r):
 			draw_line(c+v*0.44,c+v*0.71,col,r*0.24,true)
 		draw_circle(c,r*0.57,col)
 		draw_circle(c,r*0.31,INK)
+	elif action=="music": badge(18 if music_on else 19,c,r*0.88)
 	elif action=="undo":
 		draw_arc(c+Vector2(0,0.12*r),r*0.48,-PI/2,PI*0.78,28,col,4,true)
 		draw_colored_polygon(PackedVector2Array([c+r*Vector2(-0.68,-0.36),c+r*Vector2(0.07,-0.78),c+r*Vector2(0.07,0.06)]),col)
@@ -1611,7 +1652,7 @@ func awakening_guide():
 		btn("Назад",x-w*0.274,y+h*0.93,w*0.354,"close",0,false,true,fs*2.78)
 		btn("Применить дар",x+w*0.184,y+h*0.93,w*0.54,"invoke",0,true,true,fs*2.78)
 	else:
-		btn("Понятно",x,y+h*0.93,w*0.72,"close",0,true,true,fs*2.78)
+		btn("Понятно",x,y+h*0.93,w*0.72,"close",0,false,true,fs*2.78)
 
 func health_seal(c,r):
 	draw_circle(c,r+3,INK)
@@ -1654,12 +1695,12 @@ func top():
 			count_text = "Дар бога · %d / 2"%game.god_left()
 			if not charged and game.god_left(): count_text = "Дар на следующем ходу"
 		if charged: glow(Vector2(W/2,y),r*2.1,GOLD,0.22+0.12*sin(clock*4))
-	var count_fs = int(r*0.6) if phone else 18
+	var count_fs = 24 if phone else 18
 	var count_w = FONT.get_string_size(count_text,HORIZONTAL_ALIGNMENT_LEFT,-1,count_fs).x+count_fs*1.2
 	var plaque = Rect2(W/2-count_w/2,y*2-r*0.32-count_fs*0.62,count_w,count_fs*1.24)
 	stain(cut(plaque,count_fs*0.3),NIGHT)
 	rim(cut(plaque,count_fs*0.3),GOLD if charged else Color(LINE,0.8),1)
-	label(count_text,W/2,plaque.get_center().y,count_fs,GOLD if charged else (Color("e8957a") if s.faith else MUTED),count_w)
+	label(count_text,W/2,plaque.get_center().y,count_fs,GOLD if charged else (Color("ffb39c") if s.faith else TEXT),count_w)
 	hit(Rect2(W/2-r*5.45,0,r*10.9,y*2),"awakening")
 	if not phone:
 		if W>=920: caption(0,chapter_name(),W*0.74,y,21,MUTED,160)
@@ -1719,6 +1760,12 @@ func road():
 	var fs = 29 if phone else (23 if wide else 20)
 	var top_y = 100 if phone else 68
 	var bottom = H-(390 if phone else 250) if not wide else H-12
+	var traits = foe[3]
+	if game.pressure()>0 and active not in Run.GATES: traits += "\n"+game.pressure_text()
+	if phone:
+		# Long rules push the map up instead of shrinking below a readable size.
+		var rows = battle_layout(traits,(W-42)*0.72-16,INF,25)[1].size()
+		bottom -= clampf(rows*37.5-146,0,120)
 	var map_w = W*0.56 if wide else W
 	var sheet = Rect2(-origin.x,top_y,map_w+origin.x+(0 if wide else origin.x),H+origin.y-top_y)
 	var x = map_w/2
@@ -1786,7 +1833,7 @@ func road():
 		var ribbon = clasp(Rect2(p.x-w/2,y-fs*0.86,w,fs*1.72))
 		stain(ribbon,SEAL if selected else INK)
 		rim(ribbon,GOLD if selected else LINE,2)
-		label(L.FOES[id][0],p.x,y,fs,TEXT,w-30)
+		label(L.FOES[id][0],p.x,y,fs,TEXT,w-14)
 		if paths.size()>1:
 			var icon = 14 if Run.is_elite(id) else (7 if s.depth else TROPHIES[id])
 			if s.depth>0 and (not Run.is_elite(id) or game.available_relics().is_empty()): icon = 7
@@ -1827,10 +1874,12 @@ func road():
 	hit(Rect2(cx-width/2,info_top,width,block*0.78),"foe",active)
 	var hp = game.foe_life(active)
 	if s.get("shortcut",false): hp = ceili(hp/2.0)
-	label(foe[1]+"  ·  "+str(hp)+"@Жизнь",tx,mid-block*0.21,fs+2,GOLD,tw)
-	var traits = foe[3]
-	if game.pressure()>0 and active not in Run.GATES: traits += "\n"+game.pressure_text()
-	ink_lines(traits,tx,mid+block*0.105,tw,block*0.43,fs-2,TEXT)
+	label(foe[1]+"  ·  "+str(hp)+"@Жизнь",tx,info_top+fs*1.2 if phone else mid-block*0.21,fs+2,GOLD,tw)
+	if phone:
+		var from = info_top+fs*2.1
+		var to = info_top+block*0.855-fs*0.9
+		ink_lines(traits,tx,(from+to)/2,tw,to-from,fs-2,TEXT)
+	else: ink_lines(traits,tx,mid+block*0.105,tw,block*0.43,fs-2,TEXT)
 	if active==Run.LAST_GOD: caption(14,"Награда · тайный финал",cx,info_top+block*0.855,fs,GOLD,width-8)
 	elif s.depth>0 and Run.is_elite(active):
 		var prize = "Элита · +5@Лечение" if game.available_relics().is_empty() else "Элита · артефакт и +5@Лечение"
@@ -1936,7 +1985,7 @@ func reward():
 		stain(clasp(Rect2(x-minf(W-20,720)/2,by-fs*1.78,minf(W-20,720),fs*3.1)),Color("100904ed"))
 		label("Выберите карту или лечение" if s.hp<24 else "Выберите карту",x,by-fs*0.75,fs+5,GOLD,W-40)
 		var guide_reward = s.get("mentor",false) and s.stage==0
-		label("Затем выберите дар. Его получат все копии карты." if guide_reward else "Удерживайте карту для осмотра · дар получат все копии",x,by+fs*0.64,fs-2,TEXT,W-38)
+		label("Затем выберите дар. Его получат все копии карты." if guide_reward else "Дар получат все копии карты",x,by+fs*0.64,fs-2,TEXT,W-38)
 	else:
 		var action = "Выпить из чаши" if treasure<0 else "Усилить все копии · "+game.card(treasure)[0]
 		btn(action,x,by,minf(W-62,650),"reward",treasure,true,true,button_h)
@@ -2605,7 +2654,7 @@ func release_card(point):
 	if lane>=0: return
 	card_motion.receive(slot,pose,clock,0.2)
 	if second_lesson() and not lesson_ready() and not Run.is_spell(s.hand[slot]):
-		lesson_note = "Ищи красное число. Прикрой круг под ним." if not s.field[lesson_lane()] else "Ты уже под защитой. Попробуй заклинание."
+		lesson_note = "Найдите красное число. Прикройте круг под ним." if not s.field[lesson_lane()] else "Вы уже под защитой. Попробуйте заклинание."
 		return
 	if game.card(s.hand[slot])[1]>s.mana:
 		battle_notice("Не хватает маны")
@@ -2686,6 +2735,26 @@ func draw_departures():
 			burst(target,pose.size.x*0.69,finish,color)
 		if pose.scale.y>0.04: draw_flying_card(pose)
 
+# Every name in the hand shares one size. If a long one would shrink the row, names take two lines.
+var hand_name = 0
+var hand_name_rows = 1
+
+func fit_names(width):
+	var base = 29 if phone else 19
+	var names = []
+	for id in s.hand:
+		if id!=null: names.append(card_data(id)[0])
+	hand_name_rows = 1
+	hand_name = base
+	for t in names:
+		while hand_name>10 and text_width(t,hand_name)>width: hand_name -= 1
+	if hand_name>=base*0.88: return
+	hand_name_rows = 2
+	hand_name = int(base*0.88)
+	for t in names:
+		for word in t.split(" "):
+			while hand_name>10 and text_width(word,hand_name)>width: hand_name -= 1
+
 func hand_row(y,stride,height,room=-1.0):
 	var count = s.hand.size()-s.hand.count(null)
 	# Four cards (a held card plus a fresh hand) shrink only as far as the row needs.
@@ -2695,6 +2764,7 @@ func hand_row(y,stride,height,room=-1.0):
 		y += height*(1-scale_factor)*0.5
 		stride *= scale_factor
 		height *= scale_factor
+	fit_names(stride-28)
 	if count==0 and not guided_turn():
 		var mid = y+height*0.5
 		var fs = 30 if phone else 23
@@ -2862,7 +2932,7 @@ func battle_hint(x,y,w):
 		elif drag_lane>=0: hint = "Отпустите для призыва"
 		else: hint = "Перенесите на свободный круг"
 	elif free_turn and game.damage()>=s.enemy:
-		hint = "Урон %d, у врага %d жизни. Нажми на мечи, чтобы победить."%[game.damage(),s.enemy]
+		hint = "Урон %d, у врага %d жизни. Нажмите на мечи, чтобы победить."%[game.damage(),s.enemy]
 	elif game.damage()>=s.enemy: hint = "Победный удар"
 	elif game.exposed_damage()>=s.hp:
 		var open_target = range(3).any(func(i): return not s.field[i] and game.unguarded(i)>0)
@@ -2873,9 +2943,9 @@ func battle_hint(x,y,w):
 	elif free_turn:
 		if not lesson_note.is_empty(): hint = lesson_note
 		elif not game.previous.is_empty(): hint = "Стрелка отменяет последнее действие до атаки."
-		elif game.exposed_damage()>0: hint = "Прикрой круг под ударом или добей врага первым."
-		elif s.held: hint = "Карта с закладкой вернулась. Сыграй её в этот ход."
-		else: hint = "Призови ещё одно существо или усиль союзника."
+		elif game.exposed_damage()>0: hint = "Прикройте круг под ударом или добейте врага первым."
+		elif s.held: hint = "Карта с закладкой вернулась. Сыграйте её в этот ход."
+		else: hint = "Призовите ещё одно существо или усильте союзника."
 	elif rite_time>0 and rite!="summon": hint = s.message
 	elif s.get("breach",-1)>=0 and s.hits[s.breach]>0:
 		var lane = s.breach
@@ -3057,39 +3127,75 @@ func terms(t,x,y,width,height,fs,ink):
 	text_row += 1
 	battle_line("text%d"%text_row,t,x,y,width,height,fs,ink)
 
+# Lines of one paragraph: [width, [[offset, width, text, stat, lead], ...]].
+func flow_words(words,width,fs):
+	var lines = [[0.0,[]]]
+	var gap = fs*0.25
+	for word in words:
+		var w = text_width(word[0],fs)
+		if word[1]!="": w += fs*(1.85 if word[0] else 1.53)
+		var suffix = text_width(word[2],fs) if word[2] else 0.0
+		var line = lines.back()
+		if line[0]>0 and line[0]+gap+w+suffix>width:
+			line = [0.0,[]]
+			lines.append(line)
+		if line[0]>0: line[0] += gap
+		line[1].append([line[0],w,word[0],word[1],word[3]])
+		line[0] += w
+		if suffix:
+			line[1].append([line[0],suffix,word[2],"",false])
+			line[0] += suffix
+	return lines
+
+# When a rule starts with its trigger, the card page paints that part in rule_ink.
+const RULE_LEADS = ["При призыве под удар","При призыве","При гибели от удара","После гибели от удара","При усилении","При жертве",
+	"Первый призыв за бой","После заклинания","За пережитый удар","Удары по нему","Каждый удар по нему","Эволюция"]
+var rule_ink = null
+
+var layout_cache = {}
+
 func battle_layout(t,width,height,size_max):
-	var words = []
-	for word in t.replace("\n"," \n ").split(" ",false):
-		var split = word.split("@")
-		var kind = split[1] if split.size()>1 else ""
-		var punctuation = ""
-		if kind and kind[-1] in [".",",","!","?"]:
-			punctuation = kind[-1]
-			kind = kind.left(-1)
-		words.append([split[0],kind,punctuation])
-	for fs in range(maxi(10,int(size_max)),9,-1):
-		var lines = [[0.0,[]]]
-		var gap = fs*0.25
-		var longest = 0
-		for word in words:
-			if word[0]=="\n":
-				lines.append([0.0,[]])
-				continue
-			var w = FONT.get_string_size(word[0],HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
-			if word[1]!="": w += fs*(1.85 if word[0] else 1.53)
-			var suffix = FONT.get_string_size(word[2],HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x if word[2] else 0
-			var line = lines.back()
-			if line[0]>0 and line[0]+gap+w+suffix>width:
-				line = [0.0,[]]
-				lines.append(line)
-			if line[0]>0: line[0] += gap
-			line[1].append([line[0],w,word[0],word[1]])
-			line[0] += w
-			if suffix:
-				line[1].append([line[0],suffix,word[2],""])
-				line[0] += suffix
-			longest = maxf(longest,line[0])
+	var key = [t,width,height,size_max]
+	if not layout_cache.has(key):
+		if layout_cache.size()>500: layout_cache.clear()
+		layout_cache[key] = fit_layout(t,width,height,size_max)
+	return layout_cache[key]
+
+func fit_layout(t,width,height,size_max):
+	var paragraphs = []
+	for paragraph in t.split("\n"):
+		var lead = 0
+		for phrase in RULE_LEADS:
+			if paragraph.begins_with(phrase):
+				lead = phrase.split(" ").size()
+				break
+		var words = []
+		for word in paragraph.split(" ",false):
+			var split = word.split("@")
+			var kind = split[1] if split.size()>1 else ""
+			var punctuation = ""
+			if kind and kind[-1] in [".",",","!","?"]:
+				punctuation = kind[-1]
+				kind = kind.left(-1)
+			words.append([split[0],kind,punctuation,words.size()<lead])
+		paragraphs.append(words)
+	var fs = maxi(10,int(size_max))
+	while true:
+		var lines = []
+		var longest = 0.0
+		for words in paragraphs:
+			var best = flow_words(words,width,fs)
+			var room = width
+			while best.size()>1 and best[-1][0]<width*0.4 and room>width*0.6:
+				room -= width*0.03
+				var tighter = flow_words(words,room,fs)
+				if tighter.size()>best.size(): break
+				best = tighter
+			lines.append_array(best)
+		for line in lines: longest = maxf(longest,line[0])
 		if (lines.size()*fs*1.5<=height and longest<=width) or fs==10: return [fs,lines]
+		fs -= 1
+	return []
 
 func battle_line(scope,t,x,y,width,height,fs,ink=TEXT,align_left=false):
 	var key = [t,width,height,fs]
@@ -3109,7 +3215,7 @@ func battle_line(scope,t,x,y,width,height,fs,ink=TEXT,align_left=false):
 				if ink.get_luminance()<0.18:
 					var baseline = cy+(FONT.get_ascent(fs)-FONT.get_descent(fs))*0.5
 					draw_string(FONT,Vector2(round(left+item[0]),round(baseline)),item[2],HORIZONTAL_ALIGNMENT_LEFT,-1,fs,ink)
-				else: label(item[2],cx,cy,fs,ink,item[1]+4)
+				else: label(item[2],cx,cy,fs,rule_ink if rule_ink!=null and item[4] else ink,item[1]+4)
 				continue
 			var col = stat_ink(kind)
 			var rect = Rect2(left+item[0],cy-fs*0.67,item[1],fs*1.34)
@@ -3201,11 +3307,13 @@ func card_footer(id,x,y,atk,hp,fs,width):
 func card_face(r,id,atk,hp,cost,interactive):
 	var pic = r.grow(-5)
 	var fs = 34 if phone else 22
-	pic.size.y -= fs*(2.92 if phone else 2.53)
+	# Extra plaque height for two-line names.
+	var extra = maxf(0,hand_name*2.2-fs*1.27) if hand_name_rows>1 else 0.0
+	pic.size.y -= fs*(2.92 if phone else 2.53)+extra
 	beast(id,pic)
 	effect_tag(pic,id,interactive)
 	mana_jewel(r.position+Vector2.ONE*fs*1.19,fs*1.04,cost)
-	card_plaque(r,id,r.end.y-fs*(2.15 if phone else 1.94),fs*1.27)
+	card_plaque(r,id,r.end.y-fs*(2.15 if phone else 1.94)-extra/2,fs*1.27+extra,hand_name,hand_name_rows)
 	card_footer(id,r.get_center().x,r.end.y-fs*0.76,atk,hp,fs,r.size.x)
 
 const PORTRAITS = [preload("res://art/portraits0.png"),preload("res://art/portraits1.png"),preload("res://art/portraits2.png")]
@@ -3426,7 +3534,13 @@ func archive():
 	var r = Rect2((W-w)/2,(H-h)/2,w,h)
 	var fs = clampf(h*0.025,24,32) if tall_card else (24 if w>=910 else 20)
 	var side = w if tall_card else w*0.462
-	var art_h = h*0.393 if tall_card else h*0.587
+	var effect = data[3] if foe else battle_copy(id)
+	if not foe and not menu and not spell:
+		# One effect per line: upgraded cards stack up to five rules.
+		for bonus in battle_bonuses(id): effect += "\n"+bonus[1]
+		if game.evolved(id): effect += "\nЭволюция +2@Сила +2@Жизнь"
+	var rule_count = effect.count("\n")+1
+	var art_h = h*(0.393 if rule_count<4 else 0.325) if tall_card else h*0.587
 	if foe and not tall_card and s.phase!="battle": art_h = h*0.717
 	var art = Rect2(r.position+Vector2(9,9),Vector2(side-18,art_h))
 	var cx = art.get_center().x
@@ -3496,16 +3610,16 @@ func archive():
 	if not menu and not foe and not spell and id<s.traits.size() and s.traits[id]:
 		for branch in 2:
 			if game.has_trait(id,branch): skill += " · "+L.TRAITS[Run.slot_of(id)][branch][0]
-	var skill_y = content_top+skill_h*(0.238 if tall_card else 0.285)
+	var skill_y = content_top+(fs*1.15 if rule_count>1 else skill_h*(0.238 if tall_card else 0.285))
 	label(skill,tx,skill_y,fs*1.03,hue,tw-fs*1.5)
 	for k in [-1,1]: star(Vector2(tx+k*tw*0.441,skill_y),fs*0.235,hue)
-	var effect = data[3] if foe else battle_copy(id)
-	if not foe and not menu and not spell:
-		# One effect per line: upgraded cards stack up to five rules.
-		for bonus in battle_bonuses(id): effect += "\n"+bonus[1]
-		if game.evolved(id): effect += "\nЭволюция +2@Сила +2@Жизнь"
-	var stacked_rules = effect.count("\n")>0
-	ink_lines(effect,tx,content_top+skill_h*(0.62 if stacked_rules else 0.654),tw-fs*1.16,skill_h*(0.68 if stacked_rules else 0.576),fs,TEXT)
+	rule_ink = null if foe else hue.lerp(TEXT,0.25)
+	if rule_count>1:
+		var from = skill_y+fs*0.9
+		var to = content_top+skill_h-fs*0.45
+		ink_lines(effect,tx,(from+to)/2,tw-fs*1.16,to-from,fs,TEXT)
+	else: ink_lines(effect,tx,content_top+skill_h*0.654,tw-fs*1.16,skill_h*0.576,fs,TEXT)
+	rule_ink = null
 	var story_y = content_top+skill_h
 	if targets and not tall_card:
 		archive_targets(cx,(stats_y+fs+r.end.y)*0.5,sw,fs)
@@ -3522,7 +3636,7 @@ func archive():
 	else: tale = Run.card_tale(id,chosen)
 	ink_lines(tale,tx,story_y+space*0.6,tw-fs*0.38,space*0.77,fs*0.933,Color("e1c8a9"))
 	if foe:
-		btn("Закрыть",tx,footer,tw*0.76,"close",0,true,true,fs*2.93)
+		btn("Закрыть",tx,footer,tw*0.76,"close",0,false,true,fs*2.93)
 	else:
 		var links_y = footer-fs*2.99 if tall_card else (stats_y+r.end.y)*0.5
 		var link_gap = side*0.23
@@ -3531,7 +3645,7 @@ func archive():
 		var gap = tw*0.36
 		archive_step("Назад",Vector2(tx-gap,footer),tw*0.28,fs,id,-1)
 		archive_step("Далее",Vector2(tx+gap,footer),tw*0.28,fs,id,1)
-		btn("К колоде" if book_parent=="grid" else "Закрыть",tx,footer,tw*0.4,"close",0,true,true,fs*2.86)
+		btn("К колоде" if book_parent=="grid" else "Закрыть",tx,footer,tw*0.4,"close",0,false,true,fs*2.86)
 
 func rules_page(rect,fs):
 	var info = [
@@ -3603,7 +3717,7 @@ func rules_page(rect,fs):
 	var step = minf(215,w*0.29)
 	paper_link("Назад",x-step,by,step-10,"detail",detail-1,detail>0)
 	paper_link("Далее",x+step,by,step-10,"detail",detail+1,detail+1<info.size())
-	btn("Закрыть",x,by,step-8,"close",0,true,true,fs*2.88)
+	btn("Закрыть",x,by,step-8,"close",0,false,true,fs*2.88)
 
 func popup():
 	var x = W/2
@@ -3616,38 +3730,39 @@ func popup():
 	elif overlay=="replace":
 		w = minf(w,686)
 		box(Rect2(x-w/2,y-fs*9.5,w,fs*19),INK,GOLD,2)
-		caption(14,"Заменить забег?",x,y-fs*7,fs*1.36,GOLD,w-60)
+		caption(2,"Заменить забег?",x,y-fs*7,fs*1.36,GOLD,w-60)
 		chronicle("%s\nЭтот забег завершится. Открытия сохранятся. Новый культ — %s."%[resume_line(),L.CULTS[chosen][0]],x,y-fs*2,w-70,fs*6,fs)
-		btn("Заменить и начать",x,y+fs*3.1,w*0.81,"start",0,false,true,fs*3)
-		btn("Отмена",x,y+fs*7,w*0.81,"close",0,true,true,fs*3)
+		btn("Заменить и начать",x,y+fs*3.1,w*0.81,"start",0,true,true,fs*3)
+		btn("Отмена",x,y+fs*7,w*0.81,"close",0,false,true,fs*3)
 	else:
 		var side = W>1000
 		w = W*0.5 if side else W
 		x = W-w/2
-		var base = H*0.15 if side else H-fs*20
+		var base = H*(0.11 if phone else 0.15) if side else H-fs*23
 		var art = Rect2(-origin.x,-origin.y,W-w*0.87+origin.x,size.y) if side else Rect2(-origin.x,-origin.y,size.x,base+origin.y+fs*2)
 		cult_print(chosen,art,side)
 		label("Тренировка" if practice else chapter_name(),x,base,fs*1.64,TEXT,w-58)
 		if s.region>=0: ink_lines(L.REGIONS[s.region][1]+" "+tide_line(),x,base+fs*1.95,w-42,fs*2.4,fs-2,GOLD)
 		elif s.tide>=0 or s.depth>0: ink_lines(tide_line(),x,base+fs*1.95,w-42,fs*2.3,fs-2,GOLD)
 		else: milestones(x,base+fs*1.83,fs*1.72,maxi(5,s.stage+1),s.stage+1,fs*0.31)
-		var dy = (H-base-fs*3)/5
+		var dy = (H-base-fs*3)/6
 		var start = base+fs*3+dy*0.58
 		btn("Продолжить",x,start,w*0.77,"close",0,true,true,fs*3.21)
 		btn("Как играть",x-w*0.198,start+dy,w*0.38,"help",0,false,true,fs*3)
 		btn("Колода",x+w*0.198,start+dy,w*0.38,"book",0,false,true,fs*3)
-		btn("Звук вкл." if sound_on else "Звук выкл.",x-w*0.198,start+2*dy,w*0.38,"sound",0,false,true,fs*3)
-		btn("Наследие",x+w*0.198,start+2*dy,w*0.38,"legacy",0,false,true,fs*3)
-		if practice: btn("Завершить тренировку",x,start+3*dy,w*0.76,"menu",0,false,true,fs*3)
+		btn("Звук" if sound_on else "Без звука",x-w*0.198,start+2*dy,w*0.38,"sound",0,false,true,fs*3)
+		btn("Музыка" if music_on else "Без музыки",x+w*0.198,start+2*dy,w*0.38,"music",0,false,true,fs*3)
+		btn("Наследие",x,start+3*dy,w*0.77,"legacy",0,false,true,fs*3)
+		if practice: btn("Завершить тренировку",x,start+4*dy,w*0.76,"menu",0,false,true,fs*3)
 		else:
-			btn("На обложку",x-w*0.198,start+3*dy,w*0.38,"menu",0,false,true,fs*3)
-			btn("Летопись",x+w*0.198,start+3*dy,w*0.38,"journal",0,false,true,fs*3)
+			btn("На обложку",x-w*0.198,start+4*dy,w*0.38,"menu",0,false,true,fs*3)
+			btn("Летопись",x+w*0.198,start+4*dy,w*0.38,"journal",0,false,true,fs*3)
 		if not practice and s.curses:
-			btn("Проклятия · %d"%s.curses.size(),x-w*0.198,start+4*dy,w*0.38,"curses",0,false,true,fs*2.7)
-			btn("Артефакты · %d"%s.relics.size(),x+w*0.198,start+4*dy,w*0.38,"relics",0,false,not s.relics.is_empty(),fs*2.7)
+			btn("Проклятия · %d"%s.curses.size(),x-w*0.198,start+5*dy,w*0.38,"curses",0,false,true,fs*2.7)
+			btn("Артефакты · %d"%s.relics.size(),x+w*0.198,start+5*dy,w*0.38,"relics",0,false,not s.relics.is_empty(),fs*2.7)
 		elif not practice and s.relics:
-			btn("Артефакты · %d"%s.relics.size(),x,start+4*dy,w*0.76,"relics",0,false,true,fs*2.7)
-		else: caption(15,"Забег не изменится" if practice else "Путь сохранён",x,start+4*dy,fs-3,MUTED,w-78)
+			btn("Артефакты · %d"%s.relics.size(),x,start+5*dy,w*0.76,"relics",0,false,true,fs*2.7)
+		else: caption(15,"Забег не изменится" if practice else "Путь сохранён",x,start+5*dy,fs-3,MUTED,w-78)
 
 const CHAPTERS = [
 	["ЗАВЕТ",""],
@@ -3671,6 +3786,7 @@ func prologue():
 	var pic = Rect2((W-side)/2,36,side,side) if stack else Rect2(W*0.26-side/2,(H-side)/2,side,side)
 	tile(PRINTS,page,pic,2)
 	cover_weather(pic)
+	control_icon("music",Vector2(W-52,48),30 if phone else 23)
 	var cx = W/2 if stack else W*0.749
 	var cy = (pic.end.y+H)/2 if stack else H*0.5
 	var room = W-76 if stack else W*0.43
@@ -3839,13 +3955,13 @@ func lesson():
 		second_lesson_panel()
 		return
 	match lesson_step():
-		0: mentor_panel("Выбери карту «%s». Цена в ромбе — 2 маны."%game.card(1)[0])
-		1: mentor_panel("Враг бьёт в центр на 4. Поставь туда защитника.")
-		2: mentor_panel("Союзник примет удар. Коснись его, чтобы усилить.")
+		0: mentor_panel("Выберите карту «%s». Цена в ромбе — 2 маны."%game.card(1)[0])
+		1: mentor_panel("Враг бьёт в центр на 4. Поставьте туда защитника.")
+		2: mentor_panel("Союзник примет удар. Коснитесь его, чтобы усилить.")
 		3:
 			var u = s.field[1]
 			mentor_panel("За 1 ману союзнику +%d к силе и +%d к жизни."%[game.boost_attack(),game.boost_life(u)],[["Усилить","boost",0]])
-		4: mentor_panel("Ты бьёшь первым. Нажми на мечи, чтобы нанести %d урона."%game.damage())
+		4: mentor_panel("Вы бьёте первым. Нажмите на мечи, чтобы нанести %d урона."%game.damage())
 
 func lesson_targets():
 	if second_lesson():
@@ -3881,7 +3997,7 @@ func bookmark_lesson():
 
 const CULT_LESSON = [
 	"Первый союзник, павший от удара, вернётся с 1 жизнью.",
-	"Твой культ усиливает жертвы. У ворот можно обойтись без них.",
+	"Ваш культ усиливает жертвы. У ворот можно обойтись без них.",
 	"После ответа врага выжившие получат +1 к силе и жизни.",
 	"Куклы усиливают друг друга, когда встают рядом.",
 	"Каждый призыв добавляет 2 яда. При атаке яд ранит врага.",
@@ -3897,11 +4013,11 @@ func lesson_allows(action,arg):
 	var problem = ""
 	var lane = lesson_lane()
 	if action=="lane" and pick>=0 and not Run.is_spell(s.hand[pick]) and not s.field[arg] and arg!=lane and not lesson_ready():
-		problem = "Ищи красное число над пустым кругом." if not s.field[lane] else "Ты уже под защитой. Попробуй заклинание."
+		problem = "Найдите красное число над пустым кругом." if not s.field[lane] else "Вы уже под защитой. Попробуйте заклинание."
 	elif action=="strike" and not s.field[lane]:
-		problem = "Удар пройдёт по тебе. Прикрой круг под красным числом."
+		problem = "Удар пройдёт по вам. Прикройте круг под красным числом."
 	elif action=="strike" and not s.magic:
-		problem = "Попробуй заклинание до атаки. Оно не занимает места на поле."
+		problem = "Попробуйте заклинание до атаки. Оно не занимает места на поле."
 	if problem:
 		lesson_note = problem
 		return false
@@ -3916,7 +4032,7 @@ func second_lesson_panel():
 	var actions = []
 	var defending = s.field[lesson_lane()]!=null
 	var slot = dragging if dragging>=0 else pick
-	var words = "Перетащи защитника на круг под красным числом."
+	var words = "Перетащите защитника на круг под красным числом."
 	if slot>=0:
 		var id = s.hand[slot]
 		if dragging<0: actions.append(["История","inspect",id])
@@ -3926,31 +4042,31 @@ func second_lesson_panel():
 			words = game.spell_summary(id)
 			if words.is_empty(): words = "Сейчас заклинание не даст эффекта."
 			elif dragging<0: actions.append(["Применить","cast",slot])
-			else: words = "Отпусти на поле. "+words
+			else: words = "Отпустите на поле. "+words
 		elif drag_lane>=0:
-			words = "Отпусти карту, чтобы призвать союзника."
+			words = "Отпустите карту, чтобы призвать союзника."
 		elif not defending:
-			words = "Поставь защитника под красное число."
+			words = "Поставьте защитника под красное число."
 		elif not s.magic:
-			words = "Защита на месте. Выбери фиолетовую карту."
+			words = "Защита на месте. Выберите фиолетовую карту."
 		else:
-			words = "Выбери свободный круг для призыва."
+			words = "Выберите свободный круг для призыва."
 	elif focus>=0:
 		var u = s.field[focus]
 		actions.append(["История","inspect",u.id])
 		if lesson_ready() and not u.up and s.mana>0:
-			words = "За 1 ману добавь %d к силе и %d к жизни."%[game.boost_attack(),game.boost_life(u)]
+			words = "За 1 ману добавьте %d к силе и %d к жизни."%[game.boost_attack(),game.boost_life(u)]
 			actions.append(["Усилить","boost",0])
 		else: words = game.card(u.id)[4]
 	elif defending and not s.magic:
-		words = "Сыграй фиолетовое заклинание. Оно не занимает места на поле."
+		words = "Сыграйте фиолетовое заклинание. Оно не занимает места на поле."
 	elif lesson_ready():
 		if game.can_hold(s.hold):
-			words = "Карта вернётся в следующем ходу. Нажми на мечи."
+			words = "Карта вернётся в следующем ходу. Нажмите на мечи."
 		elif bookmark_lesson() and s.hand.count(null)<s.hand.size():
-			words = "Закладка сохранит карту на ход. Нажми на мечи, когда будешь готов."
+			words = "Закладка сохранит карту на ход. Нажмите на мечи, когда будете готовы."
 		else:
-			words = "Отряд готов. Нажми на мечи для атаки."
+			words = "Отряд готов. Нажмите на мечи для атаки."
 	mentor_panel(words,actions)
 
 func highlight_lesson_target():
@@ -3989,6 +4105,7 @@ func mobile_cover():
 	var pic = Rect2(360-side/2,26,side,side)
 	tile(PRINTS,page,pic,2)
 	cover_weather(pic)
+	control_icon("music",Vector2(W-52,48),30)
 	var space = H-side
 	if page==0:
 		label("З А В Е Т",360,side+space*0.165,102,GOLD)
@@ -4207,7 +4324,7 @@ func legacy_panel():
 	var summary = []
 	for i in 3:
 		summary.append(L.LEGACY[i][s.legacy[i]][0])
-		btn(["Герой","Колода","Режим"][i],x+(i-1)*w*0.314,y+h*0.197,w*0.304,"tab",i,i==row,true,h*0.087)
+		btn(["Герой","Колода","Режим"][i],x+(i-1)*w*0.314,y+h*0.197,w*0.304,"tab",i,false,true,h*0.087,i==row)
 	label("  ·  ".join(summary),x,y+h*0.121,fs,TEXT,w-42)
 	var goals = game.legacy_goals()
 	for i in 3:
@@ -4248,7 +4365,7 @@ func legacy_panel():
 		if row==1: tip = "Смена колоды сбросит ручные замены."
 	label(tip,x,y+h*0.834,fs-2,MUTED,w-42)
 	btn("Все карты",x-w*0.229,y+h*0.92,w*0.443,"book",0,false,true,h*0.098)
-	btn("Готово",x+w*0.229,y+h*0.92,w*0.443,"close",0,true,true,h*0.098)
+	btn("Готово",x+w*0.229,y+h*0.92,w*0.443,"close",0,false,true,h*0.098)
 
 func workshop_card():
 	var id = craft_card
@@ -4344,10 +4461,10 @@ func deck_grid():
 				symbol("Сила" if k==0 else "Жизнь",Vector2(mid-f*0.65,stat_y),f*0.46,GOLD if k==0 else RED)
 				label(str(atk if k==0 else hp),mid+f*0.46,stat_y,f,TEXT,cw*0.22)
 	if editing:
-		btn("Вернуться в лавку",x,y+h-foot*0.49,w*0.7,"close",0,true,true,fs*2.76)
+		btn("Вернуться в лавку",x,y+h-foot*0.49,w*0.7,"close",0,false,true,fs*2.76)
 		return
 	btn("Книга карт",x-w*0.235,y+h-foot*0.49,w*0.45,"inspect",0,false,true,fs*2.76)
-	btn("Закрыть",x+w*0.235,y+h-foot*0.49,w*0.45,"close",0,true,true,fs*2.76)
+	btn("Закрыть",x+w*0.235,y+h-foot*0.49,w*0.45,"close",0,false,true,fs*2.76)
 
 # The deck builder before the first fight: every card of the cult, 0-3 copies each.
 func prepare_pack():
@@ -4361,7 +4478,7 @@ func prepare_pack():
 	var pool = Run.own_cards(chosen,chosen in s.unlocked)
 	var spells = building.filter(Run.is_spell).size()
 	caption(cult_badge(chosen),"Колода · %d / %d"%[building.size(),Run.DECK_SIZE],x,y+fs*1.5,fs*1.4,GOLD,w-72)
-	var rule_text = "Существа %d · Заклинания %d из %d · Удерживайте карту для осмотра"%[building.size()-spells,spells,Run.MAX_SPELLS]
+	var rule_text = "Существа %d · Заклинания %d из %d · Удержите для осмотра"%[building.size()-spells,spells,Run.MAX_SPELLS]
 	if deck_note!="": rule_text = deck_note
 	label(rule_text,x,y+fs*3.15,fs-1,RED if deck_note!="" else MUTED,w-40)
 	var cols = 3 if W<H*1.05 else 6
@@ -4412,7 +4529,7 @@ func prepare_pack():
 		below += fs*2.8
 	var cw3 = (w-60)/3
 	for i in 3:
-		btn(L.TRIALS[i][0],x+(i-1)*cw3,below+fs*1.5,cw3-6,"trial",i,i==s.trial,i==0 or s.cleared,fs*2.4)
+		btn(L.TRIALS[i][0],x+(i-1)*cw3,below+fs*1.5,cw3-6,"trial",i,false,i==0 or s.cleared,fs*2.4,i==s.trial)
 	var desc = L.TRIALS[s.trial][1] if s.cleared else "Другие уровни сложности откроются после первой победы."
 	ink_lines(desc,x,below+fs*3.9,w-64,fs*2.4,fs-1,TEXT)
 	var error = game.deck_error(building)
@@ -4615,7 +4732,7 @@ func relic_draft():
 		var note = pair_note(id)
 		if paired:
 			# The pair bonus is the reason to pick this relic: give it a lit band and full-size text.
-			note = "Бонус пары · "+L.BONDS.filter(func(b): return b[0]==id or b[1]==id)[0][3]
+			note = "Пара · "+L.BONDS.filter(func(b): return b[0]==id or b[1]==id)[0][3]
 			if full: note = "В запас · "+note
 			var band_rect = Rect2(pos.x-dims.x*0.44,top+rh*0.79,dims.x*0.88,rh*0.15)
 			stain(cut(band_rect,fs*0.4),Color(GOLD,0.13))
@@ -4680,7 +4797,7 @@ func reliquary(draft):
 	if pages>1:
 		btn("Назад",x-w*0.336,y+h*0.919,w*0.278,"bag_page",bag_page-1,false,bag_page>0,h*0.093)
 		btn("Далее",x+w*0.336,y+h*0.919,w*0.278,"bag_page",bag_page+1,false,bag_page+1<pages,h*0.093)
-	btn("Закрыть",x,y+h*0.919,w*0.38,"close",0,true,true,h*0.093)
+	btn("Закрыть",x,y+h*0.919,w*0.38,"close",0,false,true,h*0.093)
 
 # Both albums use the same eight-cell layout. On wide screens the selected
 # entry stays on the left so the grid can use four columns.
@@ -4872,7 +4989,7 @@ func album(feats):
 	box(Rect2(x-w/2,y,w,h),NIGHT,GOLD,2)
 	var title = "Достижения" if feats else "Летопись · Финалы"
 	var total = 8 if feats else 2+L.CULTS.size()
-	caption(14 if feats else 0,title+"  ·  %d / %d"%[count,total+int(not feats)],x,y+head*0.56,fs*1.48,GOLD,width-24)
+	caption(14 if feats else 15,title+"  ·  %d / %d"%[count,total+int(not feats)],x,y+head*0.56,fs*1.48,GOLD,width-24)
 	var line = y+head+fs*0.86
 	if feats:
 		var p = data.get("profile",Run.PROFILE)
@@ -4911,12 +5028,12 @@ func album(feats):
 		album_entry(cell,i,goals,fs)
 	var by = bottom+gap+foot*0.46
 	if feats:
-		btn("К летописи",x,by,minf(width*0.79,544),"journal",0,true,true,foot*0.89)
+		btn("К летописи",x,by,minf(width*0.79,544),"journal",0,false,true,foot*0.89)
 	else:
 		var span = minf(width,962)
 		btn("Достижения",x-span*0.329,by,span*0.34,"feats",0,false,true,foot*0.89)
 		btn("Коллекция",x+span*0.012,by,span*0.323,"gallery",-1,false,true,foot*0.89)
-		btn("Закрыть",x+span*0.34,by,span*0.313,"close",0,true,true,foot*0.89)
+		btn("Закрыть",x+span*0.34,by,span*0.313,"close",0,false,true,foot*0.89)
 
 func journal():
 	if journal_page<0:
@@ -4946,7 +5063,7 @@ func journal():
 			box(r,Color("3d251a") if active else (Color("213022") if done else INK),GOLD if active else (GREEN if done else LINE),2)
 			if done: star(Vector2(r.position.x+fs*0.58,r.get_center().y),fs*0.32,GOLD)
 			label(L.CULTS[i][0],r.get_center().x+(fs*0.31 if done else 0),r.get_center().y,fs-2,GOLD if active else (GREEN if done else TEXT),r.size.x-(fs*1.3 if done else 14))
-		btn("К летописи",x,y+h*0.919,w*0.7,"memory",-1,true,true,h*0.096)
+		btn("К летописи",x,y+h*0.919,w*0.7,"memory",-1,false,true,h*0.096)
 		return
 	var id = journal_page
 	var known = id in found
@@ -4966,7 +5083,7 @@ func journal():
 			story = "Выберите этот культ. Завершите пятый бой с 8@Руна и пробудите бога."
 	label(title,x,y+h*0.535,fs*1.38,GOLD,w-60)
 	ink_lines(story,x,y+h*0.704,w-74,h*0.24,fs,TEXT)
-	btn("К летописи",x,y+h*0.917,w*0.72,"memory",-1,true,true,h*0.105)
+	btn("К летописи",x,y+h*0.917,w*0.72,"memory",-1,false,true,h*0.105)
 
 func records():
 	if overlay=="feats":
@@ -5016,7 +5133,7 @@ func records():
 		var tip = "Получите легендарное существо в лавке." if legends else "Соберите колоду этого культа или найдите карту после боя."
 		ink_lines(tip,x,y+h*0.768,w-74,h*0.14,fs,TEXT)
 	btn("Назад",x-w*0.335,y+h*0.919,w*0.27,"gallery",gallery_page-1,false,gallery_page>0,h*0.095)
-	btn("К летописи",x,y+h*0.919,w*0.38,"journal",0,true,true,h*0.095)
+	btn("К летописи",x,y+h*0.919,w*0.38,"journal",0,false,true,h*0.095)
 	btn("Далее",x+w*0.335,y+h*0.919,w*0.27,"gallery",gallery_page+1,false,gallery_page<last_page,h*0.095)
 
 func crossroads():

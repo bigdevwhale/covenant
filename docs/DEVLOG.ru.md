@@ -188,6 +188,9 @@
 - `lore.gd` содержит тексты и характеристики.
 - `run.gd` хранит состояние, правила, эффекты и сохранение.
 - `main.gd` отвечает за управление, раскладку экранов и звук.
+- Кнопки и текст: красная кнопка ведёт игру дальше, закрытие и вкладки синие, выбранная вкладка коричневая с золотой рамкой. Переносы считает `wrap_text`, он не оставляет одно слово в последней строке. К игроку везде обращаемся на «вы».
+- `music.gd` выбирает фоновый трек по состоянию игры и плавно переключает музыку. Настройка музыки хранится рядом с настройкой звука.
+- `tools/music/prepare.py <папка с mp3>` готовит треки в `art/music/`: выравнивает громкость, находит точку петли и сшивает стык. Напечатанные точки петель перенесите в `LOOPS` в `music.gd`.
 - folio.gd рисует рамки, арки, кнопки и орнаменты. art/vellum.gdshader создаёт фон. В art/emblems.png собраны 16 эмблем, в art/chapters.png — четыре сюжетные гравюры.
 - В `art/cards.md` сохранены запросы ImageGen для новых существ и заклинаний. В `art/grimoire.md` сохранены запросы ImageGen для портретов культов, встреч и финалов. В `art/` находятся оригинальные иллюстрации и шрифт Kurale с лицензией SIL OFL.
 
@@ -210,6 +213,7 @@ godot --path . --resolution 432x936 -s tests/battle_icons.gd
 godot --path . --resolution 432x936 -s tests/terms.gd
 godot --headless --path . -s tests/legacy.gd --quit-after 3
 godot --headless --path . -s tests/hold.gd
+godot --headless --path . -s tests/music.gd
 godot --path . --resolution 432x936 -s tests/legacy_screens.gd
 godot --path . --resolution 432x936 -s tests/depth_screens.gd
 godot --headless --path . -s tests/sim.gd

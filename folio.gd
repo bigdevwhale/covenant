@@ -310,6 +310,14 @@ func badge(id,c,r):
 	if id>=16:
 		draw_circle(c,r,Color.BLACK)
 		draw_arc(c,r,0,TAU,32,LINE,1.3,true)
+		if id>=18:
+			var ink = GOLD if id==18 else LINE
+			for k in [-0.36,0.34]:
+				draw_circle(c+Vector2(k,0.36)*r,r*0.19,ink)
+				draw_line(c+Vector2(k+0.14,0.36)*r,c+Vector2(k+0.14,-0.46)*r,ink,r*0.1,true)
+			draw_line(c+Vector2(-0.27,-0.44)*r,c+Vector2(0.53,-0.44)*r,ink,r*0.2,true)
+			if id==19: draw_line(c+Vector2(-0.6,0.62)*r,c+Vector2(0.62,-0.62)*r,RED,r*0.14,true)
+			return
 		var points = PackedVector2Array()
 		for q in [Vector2(-0.67,-0.23),Vector2(-0.39,-0.23),Vector2(0,-0.63),Vector2(0,0.63),Vector2(-0.39,0.23),Vector2(-0.67,0.23)]: points.append(c+r*q)
 		draw_colored_polygon(points,GOLD)

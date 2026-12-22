@@ -6,6 +6,21 @@ line "<!-- tg", then 2-4 short lines in Russian for users (what is new, what is 
 then close it like any HTML comment. The release notes carry it, and the chat bot posts those lines.
 -->
 
+## [0.30.0] - 2026-12-22
+
+- **Music.** Seven tracks: the cover, the road, battles, bosses, the Abyss, the endings and defeat. They crossfade, loop without a gap and get quieter when a window is open.
+- **Music setting.** Music has its own switch on the pause screen and on the cover, apart from the sound. If the sound was off, the music stays off too.
+- **Buttons.** Red now marks only the actions that move the game on. Closing a page is blue, and the open tab is brown with a gold frame. Icons no longer repeat across different buttons.
+- **Text.** The smallest text is larger, including the rules of the last boss and the rune counter. Paragraphs no longer end with a lone word where it can be avoided.
+- **Cards.** Four cards in hand share one name size. The card page has larger rules and highlights when each one triggers.
+
+<!-- tg
+В «Завете» 0.30.0 появилась музыка: семь треков для обложки, дороги, боёв, боссов, Бездны, финалов и поражения.
+Музыка выключается отдельно от звука, в паузе или прямо на обложке.
+Мелкий текст стал крупнее, а на экране карты видно, когда срабатывает каждое правило.
+Красные кнопки теперь только у главных действий, у остальных свои цвета и понятные иконки.
+-->
+
 ## [0.29.0] - 2026-12-21
 
 - **Figures on the board.** The creatures of the three new cults and every extra cult card now stand on the board as full paper figures, like the older cards, instead of round medallions. All 72 figures are newly drawn.
